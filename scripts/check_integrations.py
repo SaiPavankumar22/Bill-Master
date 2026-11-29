@@ -1,0 +1,199 @@
+"""Exercise the optional Nebius and Mongo adapters without external services."""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+
+from app import config, nebius  # noqa: E402
+from app.db import FileStore, MongoStore  # noqa: E402
+from app.seed import SEED_CUSTOMERS, SEED_ITEMS  # noqa: E402
+
+
+def check(condition: bool, message: str) -> None:
+    if not condition:
+        raise AssertionError(message)
+    print(f"ok    {message}")
+
+
+items = [{"id": "sugar", **SEED_ITEMS[4]}]
+customers = [{"id": "ramesh", "name": "రమేష్", "phone": "9848012345"}]
+ai_content = json.dumps(
+    {
+        "intent": "new_bill",
+        "customer": "రమేష్",
+        "items": [{"name": "చక్కెర", "qty": 2, "unit": "kg"}],
+        "payment_mode": "udhar",
+        "amount": None,
+        "confidence": {"customer": 0.9, "items": 0.95, "payment_mode": 0.92, "qty": 0.9},
+    },
+    ensure_ascii=False,
+)
+
+
+class FakeResponse:
+    def __init__(self, status: int, content: str = ai_content) -> None:
+        self.status_code = status
+        self.content = content
+
+    def json(self) -> dict:
+        return {"choices": [{"message": {"content": self.content}}]}
+
+
+class FakeAiClient:
+    responses: list[FakeResponse] = []
+    requests: list[dict] = []
+
+    def __init__(self, *args, **kwargs) -> None:
+        self.responses = type(self).responses
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args) -> None:
+        return None
+
+    def post(self, url: str, *, headers: dict, json: dict) -> FakeResponse:
+        type(self).requests.append({"url": url, "headers": headers, "body": json})
+        return self.responses.pop(0)
+
+
+original_ai_key = config.NEBIUS_API_KEY
+try:
+    config.NEBIUS_API_KEY = "test-key"
+    FakeAiClient.requests = []
+    FakeAiClient.responses = [FakeResponse(200)]
+    with patch.object(nebius.httpx, "Client", FakeAiClient):
+        understood = nebius.ai_understand(
+            "రమేష్ గారికి రెండు కిలోల చక్కెర బాకీలో వేయండి", items, customers
+        )
+    request = FakeAiClient.requests[0]
+    check(understood is not None and understood["source"] == "nebius"
+          and understood["items"][0]["qty"] == 2,
+          "Nebius response validates and normalizes into the app shape")
+    check(request["body"]["response_format"]["type"] == "json_schema"
+          and request["body"]["response_format"]["json_schema"]["strict"] is True,
+          "Nebius receives the strict JSON schema request")
+    context = request["body"]["messages"][0]["content"]
+    check("రమేష్" in context and "9848012345" not in context
+          and request["headers"]["Authorization"] == "Bearer test-key",
+          "Nebius context contains customer names but excludes customer phone numbers")
+
+    FakeAiClient.requests = []
+    FakeAiClient.responses = [FakeResponse(503), FakeResponse(503)]
+    with patch.object(nebius.httpx, "Client", FakeAiClient):
+        failed = nebius.ai_understand("anything", items, customers)
+    check(failed is None and len(FakeAiClient.requests) == 2
+          and FakeAiClient.requests[0]["body"]["response_format"]["type"] == "json_schema"
+          and FakeAiClient.requests[1]["body"]["response_format"]["type"] == "json_object",
+          "Nebius retries without strict schema then returns to the local-parser fallback")
+finally:
+    config.NEBIUS_API_KEY = original_ai_key
+
+
+class FakeCollection:
+    def __init__(self) -> None:
+        self.documents: dict[str, dict] = {}
+        self.indexes: list[str] = []
+
+    def create_index(self, field: str) -> None:
+        self.indexes.append(field)
+
+    def find(self, query: dict, projection: dict) -> list[dict]:
+        return [self._project(doc, projection) for doc in self.documents.values()]
+
+    def find_one(self, query: dict, projection: dict | None = None) -> dict | None:
+        doc = self.documents.get(query.get("_id"))
+        return self._project(doc, projection or {}) if doc else None
+
+    @staticmethod
+    def _project(doc: dict, projection: dict) -> dict:
+        result = dict(doc)
+        if projection.get("_id") == 0:
+            result.pop("_id", None)
+        return result
+
+    def replace_one(self, query: dict, replacement: dict, upsert: bool = False) -> None:
+        self.documents[query["_id"]] = dict(replacement)
+
+    def update_one(self, query: dict, update: dict) -> None:
+        doc = self.documents.get(query["_id"])
+        if doc:
+            doc.update(update.get("$set", {}))
+            for key, value in update.get("$inc", {}).items():
+                doc[key] = int(doc.get(key, 0)) + value
+
+    def find_one_and_update(self, query: dict, update: dict, upsert: bool, return_document):
+        doc = self.documents.setdefault(query["_id"], {"_id": query["_id"]})
+        for key, value in update.get("$inc", {}).items():
+            doc[key] = int(doc.get(key, 0)) + value
+        return dict(doc)
+
+
+class FakeDatabase:
+    def __init__(self) -> None:
+        self.collections: dict[str, FakeCollection] = {}
+
+    def __getitem__(self, name: str) -> FakeCollection:
+        return self.collections.setdefault(name, FakeCollection())
+
+    def __getattr__(self, name: str) -> FakeCollection:
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return self[name]
+
+
+class FakeMongoClient:
+    def __init__(self, uri: str, **kwargs) -> None:
+        self.db = FakeDatabase()
+        self.admin = self
+
+    def command(self, name: str) -> dict:
+        return {"ok": 1}
+
+    def __getitem__(self, name: str) -> FakeDatabase:
+        return self.db
+
+
+with patch("pymongo.MongoClient", FakeMongoClient):
+    mongo = MongoStore("mongodb://fake", "test")
+    mongo.add_item({"id": "sugar", "nameTe": "చక్కెర"})
+    mongo.add_invoice({"id": "bill-1", "number": "BM/26-27/0001"})
+    mongo.set_invoice_status("bill-1", "void")
+    first = mongo.next_invoice_number("2026-11-29T10:00:00+05:30")
+    second = mongo.next_invoice_number("2026-11-29T10:00:01+05:30")
+    check(mongo.kind == "mongo" and mongo.get_item("sugar")["nameTe"] == "చక్కెర"
+          and mongo.list_items()[0]["id"] == "sugar",
+          "Mongo adapter inserts, reads, lists, and strips storage IDs")
+    check(mongo.get_invoice("bill-1")["status"] == "void",
+          "Mongo adapter patches audit-preserving invoice status")
+    check((first, second) == ("BM/26-27/0001", "BM/26-27/0002"),
+          "Mongo adapter increments sequential invoice counters")
+
+
+with tempfile.TemporaryDirectory(prefix="bill-master-file-store-") as temp_dir:
+    file_store = FileStore(Path(temp_dir) / "store.json")
+    actual_replace = Path.replace
+    retry_count = [0]
+
+    def flaky_replace(source: Path, target: Path) -> Path:
+        # Simulate a brief Windows file lock once, then use the real atomic replace.
+        if target.name == "store.json" and retry_count[0] == 0:
+            retry_count[0] += 1
+            raise PermissionError("simulated transient Windows lock")
+        return actual_replace(source, target)
+
+    with patch.object(Path, "replace", flaky_replace):
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(lambda i: file_store._insert("checks", {"id": str(i)}), range(24)))
+    check(retry_count[0] == 1 and len(file_store._all("checks")) == 24
+          and not list(Path(temp_dir).glob("*.tmp")),
+          "JSON store retries transient replace locks and keeps concurrent writes intact")
+
+print("All optional-integration checks passed")

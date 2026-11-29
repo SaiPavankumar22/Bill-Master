@@ -1,0 +1,11 @@
+node_modules
+dist
+.env
+.env.local
+.data
+status.md
+*.log
+.DS_Store
+
+__pycache__/
+*.py[cod]
