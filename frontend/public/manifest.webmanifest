@@ -1,0 +1,17 @@
+{
+  "name": "బిల్ మాస్టర్ · Bill Master",
+  "short_name": "బిల్ మాస్టర్",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0A0F0D",
+  "theme_color": "#0A0F0D",
+  "lang": "te",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
