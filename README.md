@@ -101,6 +101,17 @@ npm run build
 npm run check:http
 ```
 
+For a production smoke test inside Docker, build the image and start a throwaway container with no credentials, then run `npm run check:docker`:
+
+```powershell
+docker build -t bill-master .
+docker run --rm -d --name bill-master-smoke -p 8001:8000 -e MONGODB_URI= -e NEBIUS_API_KEY= -e SARVAM_API_KEY= -e SEED_DEMO_HISTORY=0 bill-master
+npm run check:docker
+docker stop bill-master-smoke
+```
+
+The smoke container writes only to its own JSON store; if a second container with real Atlas credentials is serving on port 8000, the check also confirms its daily summary is unchanged.
+
 `check:parse` covers Telugu/mixed-language parser examples; `check:api` exercises business flows against temporary storage; `check:integrations` mocks MongoDB/Nebius and storage retry behavior without contacting those services; `check:review` proves a stray voice transcript cannot replace a bill under review and that spoken సరే/మార్చు act only on the open review; `check:mic` proves a failed speech upload or a 503 only asks for another mic press and never starts Web Speech listening on its own; `check:confirm` proves parsing and abandoned reviews write nothing, every record appears only after its explicit POST, and undo can reach the latest bill regardless of the business day; `check:http` starts an isolated FastAPI process and exercises the production UI/API over HTTP (run it where localhost binding is permitted). The scripts are development verification, not a substitute for live provider or real-device acceptance.
 
 ## Live integration and device acceptance still required

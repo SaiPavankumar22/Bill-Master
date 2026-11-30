@@ -16,7 +16,8 @@
     "check:confirm": "python scripts/check_confirm.py",
     "check:review": "node --experimental-strip-types scripts/check_review.ts",
     "check:mic": "node --experimental-strip-types scripts/check_mic.ts",
-    "check:http": "python scripts/check_http.py"
+    "check:http": "python scripts/check_http.py",
+    "check:docker": "python scripts/check_docker.py"
   },
   "dependencies": {
     "react": "^18.3.1",
