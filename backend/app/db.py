@@ -96,6 +96,11 @@ class Store:
     def list_invoices(self) -> list[dict]:
         return sorted(self._all("invoices"), key=lambda invoice: invoice["dateISO"], reverse=True)
 
+    def sales_analytics(self, month: str) -> dict:
+        from .services.analytics import summarize_analytics
+
+        return summarize_analytics(month, self.list_invoices())
+
     def get_invoice(self, invoice_id: str) -> dict | None:
         return self._get("invoices", invoice_id)
 
@@ -217,6 +222,53 @@ class MongoStore(Store):
         self.db.invoices.create_index("dateISO")
         self.db.payments.create_index("customerId")
         self.db.customers.create_index("phone")
+
+    def sales_analytics(self, month: str) -> dict:
+        """Aggregate in MongoDB instead of downloading the complete invoice archive."""
+        from .services.analytics import analytics_frame
+
+        year, month_number = (int(part) for part in month.split("-"))
+        next_month = f"{year + (1 if month_number == 12 else 0):04d}-{1 if month_number == 12 else month_number + 1:02d}-01"
+        rows = list(self.db.invoices.aggregate([
+            {"$match": {"status": "saved", "dateISO": {"$gte": f"{month}-01", "$lt": next_month}}},
+            {"$addFields": {"day": {"$substr": ["$dateISO", 0, 10]}}},
+            {"$facet": {
+                "summary": [{"$group": {
+                    "_id": None,
+                    "salesPaise": {"$sum": "$totalPaise"},
+                    "cashPaise": {"$sum": {"$cond": [{"$eq": ["$paymentMode", "cash"]}, "$totalPaise", 0]}},
+                    "walkInSalesPaise": {"$sum": {"$cond": [{"$eq": [{"$ifNull": ["$customerId", None]}, None]}, "$totalPaise", 0]}},
+                    "walkInInvoiceCount": {"$sum": {"$cond": [{"$eq": [{"$ifNull": ["$customerId", None]}, None]}, 1, 0]}},
+                    "invoiceCount": {"$sum": 1},
+                }}],
+                "daily": [
+                    {"$group": {"_id": "$day", "salesPaise": {"$sum": "$totalPaise"}, "invoiceCount": {"$sum": 1}}},
+                    {"$sort": {"_id": 1}},
+                ],
+                "products": [
+                    {"$unwind": "$lines"},
+                    {"$group": {
+                        "_id": {"itemId": "$lines.itemId", "nameTe": "$lines.nameTe", "unit": "$lines.unit"},
+                        "quantity": {"$sum": "$lines.qty"},
+                        "salesPaise": {"$sum": "$lines.grossPaise"},
+                    }},
+                    {"$sort": {"salesPaise": -1, "_id.nameTe": 1}},
+                ],
+            }},
+        ]))
+        result = analytics_frame(month)
+        if not rows:
+            return result
+        summary = rows[0]["summary"][0] if rows[0]["summary"] else {}
+        for key in ("salesPaise", "cashPaise", "walkInSalesPaise", "invoiceCount", "walkInInvoiceCount"):
+            result[key] = int(summary.get(key, 0))
+        result["udharPaise"] = result["salesPaise"] - result["cashPaise"]
+        daily = {row["date"]: row for row in result["daily"]}
+        for row in rows[0]["daily"]:
+            if row["_id"] in daily:
+                daily[row["_id"]].update({"salesPaise": int(row["salesPaise"]), "invoiceCount": int(row["invoiceCount"])})
+        result["products"] = [{**row["_id"], "quantity": row["quantity"], "salesPaise": int(row["salesPaise"])} for row in rows[0]["products"]]
+        return result
 
     def _all(self, collection: str) -> list[dict]:
         return list(self.db[collection].find({}, {"_id": 0}))

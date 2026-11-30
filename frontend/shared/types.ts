@@ -218,6 +218,22 @@ export interface MonthlyAdjustmentRecord {
   reason: string;
 }
 
+export interface SalesAnalytics {
+  month: string;
+  fromISO: string;
+  toISO: string;
+  store: 'mongo' | 'file';
+  storeLabel: string;
+  salesPaise: number;
+  cashPaise: number;
+  udharPaise: number;
+  walkInSalesPaise: number;
+  invoiceCount: number;
+  walkInInvoiceCount: number;
+  daily: { date: string; salesPaise: number; invoiceCount: number }[];
+  products: { itemId: string; nameTe: string; unit: Unit; quantity: number; salesPaise: number }[];
+}
+
 export interface MonthlyReport {
   month: string;
   salesPaise: number;

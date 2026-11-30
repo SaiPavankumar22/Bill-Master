@@ -694,22 +694,6 @@ input,select {
     letter-spacing: 0;
     margin: 0 0 4px;
 }
-.live {
-    font-size: 18px;
-    color: var(--muted);
-    background: transparent;
-    padding: 0;
-    border-radius: 99px;
-    white-space: nowrap;
-}
-.live i {
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--success);
-    margin-right: 5px;
-}
 .hero {
     background: var(--hero);
     border-radius: 24px;
@@ -1113,6 +1097,7 @@ button:disabled {
       margin: 0;
   }
   .app .bottom-nav {
+      overflow: visible;
       background: transparent;
       border-color: var(--line);
       padding: 22px 12px;
@@ -1145,6 +1130,96 @@ button:disabled {
   .bottom-nav button.active {
       background: var(--mint);
   }
+}
+.analytics-month {
+    flex: 0 1 340px;
+}
+.analytics-source {
+    margin: 14px 0 0;
+}
+.trend-chart {
+    margin-top: 16px;
+    overflow: hidden;
+}
+.trend-chart svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+.trend-labels {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 18px;
+}
+.chart-axis {
+    stroke: var(--line);
+    stroke-width: 2;
+}
+.chart-area {
+    fill: var(--mint);
+    opacity: .8;
+}
+.chart-line {
+    fill: none;
+    stroke: var(--green);
+    stroke-width: 4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.chart-point {
+    fill: var(--green);
+}
+.product-analytics {
+    display: grid;
+    gap: 18px;
+    margin-top: 20px;
+}
+.product-analytics-row {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: 7px 14px;
+}
+.product-analytics-row>div:first-child {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    min-width: 0;
+}
+.product-analytics-row small {
+    color: var(--muted);
+    font-size: 18px;
+}
+.product-analytics-row strong {
+    font-variant-numeric: tabular-nums;
+}
+.product-bar {
+    grid-column: 1/-1;
+    height: 10px;
+    border-radius: 99px;
+    background: var(--subtle);
+    overflow: hidden;
+}
+.product-bar i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--green);
+}
+.bottom-nav {
+    overflow-x: auto;
+    justify-content: flex-start;
+    scrollbar-width: none;
+}
+.bottom-nav::-webkit-scrollbar {
+    display: none;
+}
+.bottom-nav button {
+    flex: 1 0 62px;
+}
+.bottom-nav button small {
+    line-height: 1.2;
 }
 @media (prefers-reduced-motion:reduce) {
   button {
@@ -1309,9 +1384,6 @@ button:disabled {
   }
   .stat {
       padding: 16px 11px;
-  }
-  .live {
-      max-width: 100%;
   }
   .card {
       padding: 16px;

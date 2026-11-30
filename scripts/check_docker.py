@@ -16,6 +16,7 @@ no real data. That comparison is skipped when port 8000 is not serving.
 """
 from __future__ import annotations
 
+import calendar
 import json
 import os
 from urllib.request import Request, urlopen
@@ -131,6 +132,35 @@ check(
 )
 daily_after = api(SMOKE, f"/api/summary/daily?date={boot['today']}")
 check(daily_after["salesPaise"] == 0, "daily sales drop back to zero after undo")
+
+walk_in = api(
+    SMOKE,
+    "/api/invoices",
+    {
+        "customerId": None,
+        "paymentMode": "cash",
+        "sourceTranscript": "product-only walk-in smoke",
+        "lines": [{"itemId": sugar["id"], "qty": 1}],
+    },
+)
+check(
+    walk_in["invoice"]["customerId"] is None and walk_in["invoice"]["paymentMode"] == "cash",
+    "confirmed product-only sale saves as a cash walk-in without customer details",
+)
+analytics = api(SMOKE, f"/api/analytics?month={month}")
+check(
+    analytics["invoiceCount"] == 1
+    and analytics["walkInInvoiceCount"] == 1
+    and analytics["salesPaise"] == walk_in["invoice"]["totalPaise"]
+    and analytics["walkInSalesPaise"] == walk_in["invoice"]["totalPaise"],
+    "analytics includes walk-in sales and excludes the voided bill",
+)
+check(
+    len(analytics["daily"]) == calendar.monthrange(int(month[:4]), int(month[5:]))[1]
+    and analytics["products"][0]["quantity"] == 1
+    and analytics["products"][0]["salesPaise"] == walk_in["invoice"]["totalPaise"],
+    "analytics returns daily trend and product graph data",
+)
 
 real_after = daily_or_none(REAL)
 if real_before is not None and real_after is not None:

@@ -44,6 +44,19 @@ def monthly_report(month: str | None = Query(default=None)):
     )
 
 
+@router.get("/analytics")
+def sales_analytics(month: str | None = Query(default=None)):
+    current = store()
+    target = month or local_day(now_iso())[:7]
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", target):
+        raise HTTPException(status_code=422, detail="నెల ఫార్మాట్ YYYY-MM")
+    return {
+        **current.sales_analytics(target),
+        "store": current.kind,
+        "storeLabel": current.label,
+    }
+
+
 @router.post("/shop")
 def update_shop(payload: ShopIn):
     return store().save_shop(payload.model_dump(exclude_none=True))
