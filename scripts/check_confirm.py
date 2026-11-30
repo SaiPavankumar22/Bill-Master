@@ -19,7 +19,7 @@ import tempfile
 import time
 from datetime import date, timedelta
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +43,17 @@ def api_request(origin: str, path: str, payload: dict | None = None, method: str
     )
     with urlopen(request, timeout=timeout) as response:
         return json.loads(response.read())
+
+
+def api_call(origin: str, path: str, *, data: bytes | None = None, content_type: str | None = None, timeout: float = 8):
+    """Request that keeps the HTTP status, for endpoints that refuse by design."""
+    headers = {"Content-Type": content_type} if content_type else ({"Content-Type": "application/json"} if data is not None else {})
+    request = Request(origin + path, data=data, headers=headers, method="POST" if data is not None else "GET")
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            return response.status, json.loads(response.read() or b"null")
+    except HTTPError as error:
+        return error.code, json.loads(error.read() or b"null")
 
 
 def snapshot(origin: str) -> dict:
@@ -69,6 +80,7 @@ with tempfile.TemporaryDirectory(prefix="bill-master-confirm-") as temp_dir:
             "BILL_MASTER_STORE_FILE": str(store_file),
             "MONGODB_URI": "",
             "NEBIUS_API_KEY": "",
+            "SARVAM_API_KEY": "",
             "SEED_DEMO_HISTORY": "0",
         }
     )
@@ -102,6 +114,14 @@ with tempfile.TemporaryDirectory(prefix="bill-master-confirm-") as temp_dir:
                 baseline["invoices"] == 0 and baseline["payments"] == 0 and baseline["purchases"] == 0,
                 "isolated store starts with no bills, payments, or purchases",
             )
+
+            status, _ = api_call(origin, "/api/invoices/latest")
+            check(status == 404, "latest-bill endpoint says there is nothing to undo on an empty store")
+            status, _ = api_call(
+                origin, "/api/transcribe", data=b"not-real-webm" * 128, content_type="audio/webm"
+            )
+            check(status == 503 and snapshot(origin) == baseline,
+                  "unconfigured speech-to-text refuses without writing anything")
 
             bootstrap = api_request(origin, "/api/bootstrap")
             customer = next(row for row in bootstrap["customers"] if row["name"] == "సూరజ్")
@@ -173,6 +193,9 @@ with tempfile.TemporaryDirectory(prefix="bill-master-confirm-") as temp_dir:
                     "lines": [{"itemId": rice["id"], "qty": 1}],
                 },
             )
+            status, latest = api_call(origin, "/api/invoices/latest")
+            check(status == 200 and latest["id"] == second["invoice"]["id"],
+                  "latest-bill endpoint returns the newest saved bill in one request")
             archive = api_request(origin, "/api/invoices")
             today = bootstrap["today"]
             yesterday = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
@@ -193,6 +216,9 @@ with tempfile.TemporaryDirectory(prefix="bill-master-confirm-") as temp_dir:
                 and void["balanceAfterPaise"] == balance_before_void - second["invoice"]["totalPaise"],
                 "voiding the latest bill keeps the invoice and reverses the balance",
             )
+            status, latest_after_void = api_call(origin, "/api/invoices/latest")
+            check(status == 200 and latest_after_void["id"] == first["invoice"]["id"],
+                  "latest-bill endpoint skips voided bills so undo targets the last standing one")
             final = snapshot(origin)
             check(
                 final["invoices"] == 2

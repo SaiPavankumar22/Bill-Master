@@ -62,6 +62,7 @@ with tempfile.TemporaryDirectory(prefix="bill-master-http-") as temp_dir:
             "BILL_MASTER_STORE_FILE": str(store_file),
             "MONGODB_URI": "",
             "NEBIUS_API_KEY": "",
+            "SARVAM_API_KEY": "",
             "SEED_DEMO_HISTORY": "0",
         }
     )

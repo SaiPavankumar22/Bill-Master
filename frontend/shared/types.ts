@@ -142,6 +142,7 @@ export interface Bootstrap {
   today: string;
   store: 'mongo' | 'file';
   ai: boolean;
+  stt: boolean;
   serverTime: string;
 }
 

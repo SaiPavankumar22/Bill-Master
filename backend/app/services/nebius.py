@@ -8,7 +8,7 @@ import re
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import config
+from .. import config
 
 log = logging.getLogger("billmaster.nebius")
 

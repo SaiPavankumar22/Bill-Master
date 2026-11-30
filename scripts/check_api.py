@@ -16,10 +16,12 @@ if hasattr(sys.stdout, "reconfigure"):
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app import db, main  # noqa: E402
+from app import db  # noqa: E402
+from app.routes import catalog, invoices, records, reports, speech  # noqa: E402
+from app.services import billing  # noqa: E402
 from app.ledger import local_day, local_month, overdue_days  # noqa: E402
 from app.money import included_tax, line_gross, round_quantity, to_paise  # noqa: E402
-from app.nebius import _catalog_context  # noqa: E402
+from app.services.nebius import _catalog_context  # noqa: E402
 from app.models import InvoiceIn, InvoiceLineIn, NumbersIn, PaymentIn, PurchaseIn  # noqa: E402
 
 
@@ -43,9 +45,9 @@ with tempfile.TemporaryDirectory(prefix="bill-master-check-") as temp_dir:
           "rupee, line, and included-tax rounding use half-up paise")
     check(round_quantity(1.2345) == 1.235,
           "fractional quantities use consistent half-up precision")
-    check(main.extract_numbers(NumbersIn(transcript="ఐదు వందలు"))["numbers"] == [500],
+    check(speech.extract_numbers(NumbersIn(transcript="ఐదు వందలు"))["numbers"] == [500],
           "spoken Telugu price is extracted")
-    check(main.extract_numbers(NumbersIn(transcript="five hundred rupees"))["numbers"] == [500],
+    check(speech.extract_numbers(NumbersIn(transcript="five hundred rupees"))["numbers"] == [500],
           "spoken English price is extracted")
     today_date = datetime.now(db.config.BUSINESS_TIMEZONE).date()
 
@@ -75,7 +77,10 @@ with tempfile.TemporaryDirectory(prefix="bill-master-check-") as temp_dir:
         db.seed_all(store)
     finally:
         db.config.SEED_DEMO_HISTORY = original_demo_flag
-    main.init_store = lambda: store  # type: ignore[assignment]
+    # Routes and the shared balance helper resolve the store through module globals.
+    billing.store = lambda: store  # type: ignore[assignment]
+    for module in (catalog, invoices, records, reports, speech):
+        module.store = billing.store  # type: ignore[assignment]
 
     check(len(store.list_items()) == 15 and len(store.list_customers()) == 4,
           "bootstrap seed has 15 items and 4 customers")
@@ -86,7 +91,7 @@ with tempfile.TemporaryDirectory(prefix="bill-master-check-") as temp_dir:
     customer = store.list_customers()[0]
     sugar = next(item for item in store.list_items() if item["nameTe"] == "చక్కెర")
     opening = int(customer["openingBalancePaise"])
-    created = main.create_invoice(InvoiceIn(
+    created = invoices.create_invoice(InvoiceIn(
         customer_id=customer["id"], payment_mode="udhar",
         lines=[InvoiceLineIn(item_id=sugar["id"], qty=2)],
         source_transcript="రెండు కిలోల చక్కెర బాకీలో",
@@ -102,33 +107,33 @@ with tempfile.TemporaryDirectory(prefix="bill-master-check-") as temp_dir:
           and invoice["balanceAfterPaise"] == created["balanceAfterPaise"],
           "stored invoice keeps its balance-before and balance-after snapshot")
 
-    paid = main.create_payment(PaymentIn(
+    paid = records.create_payment(PaymentIn(
         customer_id=customer["id"], amount_paise=20000, mode="cash", note="smoke payment"
     ))
     check(paid["balanceAfterPaise"] == opening + invoice["totalPaise"] - 20000,
           "payment is logged and reduces the balance")
-    initial_ledger = main.customer_ledger(customer["id"])
+    initial_ledger = catalog.customer_ledger(customer["id"])
     opening_entry = next(entry for entry in initial_ledger["entries"] if entry["kind"] == "opening_balance")
     check(len(initial_ledger["entries"]) == 3 and opening_entry["debitPaise"] == opening
           and opening_entry["balancePaise"] == opening,
           "customer ledger shows the opening balance, bill, and payment history")
 
-    cash_bill = main.create_invoice(InvoiceIn(
+    cash_bill = invoices.create_invoice(InvoiceIn(
         customer_id=customer["id"], payment_mode="cash",
         lines=[InvoiceLineIn(item_id=sugar["id"], qty=1)],
         source_transcript="cash ledger smoke",
     ))["invoice"]
-    ledger_after_cash = main.customer_ledger(customer["id"])
+    ledger_after_cash = catalog.customer_ledger(customer["id"])
     cash_entry = next(entry for entry in ledger_after_cash["entries"] if entry["id"] == f"inv-{cash_bill['id']}")
     check(cash_bill["dateISO"] > paid["payment"]["dateISO"] and cash_entry["amountPaise"] == cash_bill["totalPaise"] and cash_entry["debitPaise"] == 0 and cash_entry["balancePaise"] == paid["balanceAfterPaise"] and ledger_after_cash["balancePaise"] == paid["balanceAfterPaise"],
           "cash bills show their sale amount without changing the udhar balance")
 
-    purchase = main.create_purchase(PurchaseIn(amount_paise=500000, note="smoke purchase"))
+    purchase = records.create_purchase(PurchaseIn(amount_paise=500000, note="smoke purchase"))
     today = db.now_iso()[:10]
-    daily = main.daily_summary(date=today)
+    daily = reports.daily_summary(date=today)
     check(purchase["amountPaise"] == 500000 and daily["purchasesPaise"] == 500000,
           "purchase appears in the daily close")
-    monthly = main.monthly_report(month=today[:7])
+    monthly = reports.monthly_report(month=today[:7])
     check(monthly["salesPaise"] == invoice["totalPaise"] + cash_bill["totalPaise"] and monthly["taxPaise"] == invoice["taxPaise"] + cash_bill["taxPaise"],
           "monthly report includes sales and tax buckets")
     check(
@@ -139,16 +144,16 @@ with tempfile.TemporaryDirectory(prefix="bill-master-check-") as temp_dir:
         "monthly report includes invoice lines, payment records, and purchase records",
     )
 
-    voided = main.void_invoice(invoice["id"])
+    voided = invoices.void_invoice(invoice["id"])
     check(voided["invoice"]["status"] == "void" and voided["adjustment"] is not None,
           "undo keeps the invoice and creates a visible adjustment")
     check(voided["balanceAfterPaise"] == opening - 20000,
           "void reversal restores the udhar balance after the payment")
-    voided_cash = main.void_invoice(cash_bill["id"])
+    voided_cash = invoices.void_invoice(cash_bill["id"])
     check(voided_cash["adjustment"]["deltaPaise"] == 0
           and voided_cash["balanceAfterPaise"] == opening - 20000,
           "cash invoice correction is audited without changing the udhar balance")
-    corrected_month = main.monthly_report(month=today[:7])
+    corrected_month = reports.monthly_report(month=today[:7])
     check(len(corrected_month["adjustmentRecords"]) == 2
           and any(record["invoiceNumber"] == cash_bill["number"] and record["deltaPaise"] == 0
                   for record in corrected_month["adjustmentRecords"]),

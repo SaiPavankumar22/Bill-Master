@@ -7,13 +7,13 @@ This repository contains a working prototype, not a deployed or production-certi
 ## What the app currently does
 
 - Seeds a 15-item grocery catalog and four sample customers. Catalog entries include unit price, unit, and GST rate. Add/edit item and customer forms are available; customer records include a phone number and opening balance.
-- Accepts a typed transcript, six built-in demo utterances, or browser speech recognition configured for `te-IN`. Mixed Telugu, English grocery terms, and common udhar/baaki words are handled by the local rules parser; an optional Nebius structured-output parser can be enabled.
+- Accepts a typed transcript, six built-in demo utterances, or a spoken clip: Telugu speech-to-text through Sarvam Saaras v4 when `SARVAM_API_KEY` is set, otherwise the browser's Web Speech API (`te-IN`). Mixed Telugu, English grocery terms, and common udhar/baaki words are handled by the local rules parser; an optional Nebius structured-output parser can be enabled.
 - Resolves customers and items against the catalog, represents ambiguous matches for review, converts supported units (including grams to kilograms), and calculates included tax and totals.
 - Shows a review before a bill is saved. The shopkeeper must explicitly confirm customer, payment mode, item, and uncertain quantity fields. Confirmed udhar invoices update the customer's balance; cash invoices are recorded as sales.
 - Stores sequential, dated invoices with item/tax details and balance snapshots. The invoice archive is searchable and filterable by date. Undo marks an invoice void and writes an adjustment record instead of deleting it.
 - Records customer payments, shows customer ledger history and balances, and provides a WhatsApp reminder link. Invoice and report sharing require an additional explicit confirmation before opening WhatsApp/share UI.
 - Shows a daily close (sales, cash, udhar, receipts, purchases, outstanding balance), supports a spoken sales query, and provides monthly sales/tax/purchase/adjustment records. Monthly records can be exported as CSV or printed/saved as PDF through the browser print flow.
-- Stores data in a local JSON file by default. MongoDB Atlas persistence and Nebius parsing are optional environment-configured integrations.
+- Stores data in a local JSON file by default. MongoDB Atlas persistence, Nebius parsing and Sarvam speech-to-text are optional environment-configured integrations.
 
 Tax and monthly reports are bookkeeping records for tax filing, **not an official tax return**. This prototype does not replace professional accounting review.
 
@@ -55,6 +55,7 @@ Copy `.env.example` to `.env` and configure only the services you intend to use:
 
 - `MONGODB_URI`: Atlas connection string. `MONGODB_DB` optionally selects the database (default `bill_master`). Ensure the Atlas network access list allows the host running the API.
 - `NEBIUS_API_KEY`: enables Nebius parsing. `NEBIUS_MODEL` and `NEBIUS_BASE_URL` can optionally override the configured model and endpoint.
+- `SARVAM_API_KEY`: enables Telugu speech-to-text through Sarvam Saaras v4 (`saaras:v4`). The mic records a clip, posts it to `POST /api/transcribe`, and the transcript goes through the same confirm-gated review as typed text. Without the key — or if Sarvam fails — the mic falls back to the browser's Web Speech API, and typing always works. `SARVAM_STT_MODE` (`transcribe` by default, or `codemix`), `SARVAM_STT_LANGUAGE` (default `te-IN`), `SARVAM_STT_MODEL` and `SARVAM_BASE_URL` can optionally override the request. Catalog and customer names are sent as Saaras keyterms to bias recognition.
 - `BILL_MASTER_STORE_FILE`: overrides the local JSON storage path when using the fallback store.
 - `SEED_DEMO_HISTORY=1`: adds sample invoices, payments, and purchases for a demo. Default is off; seeded catalog and customers remain available.
 - `PORT`: service port for the production launcher (default `8000`).

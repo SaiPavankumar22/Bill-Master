@@ -11,7 +11,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app import config, nebius  # noqa: E402
+from app import config  # noqa: E402
+from app.services import nebius, sarvam  # noqa: E402
 from app.db import FileStore, MongoStore  # noqa: E402
 from app.seed import SEED_CUSTOMERS, SEED_ITEMS  # noqa: E402
 
@@ -95,6 +96,84 @@ try:
           "Nebius retries without strict schema then returns to the local-parser fallback")
 finally:
     config.NEBIUS_API_KEY = original_ai_key
+
+
+class FakeSttResponse:
+    def __init__(self, status: int, payload: dict | None) -> None:
+        self.status_code = status
+        self.payload = payload
+
+    def json(self):
+        return self.payload
+
+
+class FakeSttClient:
+    responses: list[FakeSttResponse] = []
+    requests: list[dict] = []
+
+    def __init__(self, *args, **kwargs) -> None:
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args) -> None:
+        return None
+
+    def post(self, url: str, *, headers: dict, data: dict, files: dict) -> FakeSttResponse:
+        type(self).requests.append({"url": url, "headers": headers, "data": data, "files": files})
+        return type(self).responses.pop(0)
+
+
+original_stt_key = config.SARVAM_API_KEY
+try:
+    config.SARVAM_API_KEY = "stt-key"
+    terms = sarvam.keyterms_for(
+        [
+            {"nameTe": "చక్కెర", "nameEn": "Sugar", "aliases": ["షుగర్", "Sugar"]},
+            {"nameTe": "బియ్యం", "nameEn": "", "aliases": ["రైస్"]},
+        ],
+        [{"name": "రమేష్"}],
+    )
+    check(terms[:3] == ["చక్కెర", "Sugar", "బియ్యం"] and terms.count("Sugar") == 1
+          and "రమేష్" in terms,
+          "speech keyterms carry catalog and customer names without duplicates")
+    long_term = sarvam.keyterms_for([{"nameTe": "ప" * 70, "nameEn": "", "aliases": []}], [])
+    many_terms = sarvam.keyterms_for(
+        [{"nameTe": f"వస్తువు {index}", "nameEn": "", "aliases": []} for index in range(80)], []
+    )
+    check(len(long_term[0]) == sarvam.MAX_KEYTERM_CHARS and len(many_terms) == 50,
+          "speech keyterms respect Sarvam's 64-character and 50-term limits")
+
+    FakeSttClient.requests = []
+    FakeSttClient.responses = [
+        FakeSttResponse(200, {"transcript": "  రమేష్‌కి రెండు కిలోల చక్కెర  ", "language_code": "te-IN"})
+    ]
+    with patch.object(sarvam.httpx, "Client", FakeSttClient):
+        heard = sarvam.transcribe(b"webm-bytes", "audio/webm;codecs=opus", terms)
+    request = FakeSttClient.requests[0]
+    check(heard is not None and heard["transcript"] == "రమేష్‌కి రెండు కిలోల చక్కెర"
+          and heard["provider"] == "sarvam" and heard["language"] == "te-IN",
+          "Sarvam transcript validates and trims into the app shape")
+    check(request["url"] == "https://api.sarvam.ai/speech-to-text"
+          and request["headers"]["api-subscription-key"] == "stt-key"
+          and request["data"]["model"] == "saaras:v4"
+          and request["data"]["mode"] == "transcribe"
+          and request["data"]["language_code"] == "te-IN"
+          and "చక్కెర" in json.loads(request["data"]["keyterms"])
+          and request["files"]["file"][2] == "audio/webm",
+          "Sarvam receives saaras:v4 with Telugu keyterms and the real audio MIME type")
+
+    FakeSttClient.responses = [FakeSttResponse(401, {"error": {"message": "bad key"}})]
+    with patch.object(sarvam.httpx, "Client", FakeSttClient):
+        denied = sarvam.transcribe(b"webm-bytes", "audio/webm", terms)
+    FakeSttClient.responses = [FakeSttResponse(200, {"transcript": "   "})]
+    with patch.object(sarvam.httpx, "Client", FakeSttClient):
+        silent = sarvam.transcribe(b"webm-bytes", "audio/webm", terms)
+    check(denied is None and silent is None,
+          "Sarvam errors and empty transcripts return no bill instead of guessing")
+finally:
+    config.SARVAM_API_KEY = original_stt_key
 
 
 class FakeCollection:
