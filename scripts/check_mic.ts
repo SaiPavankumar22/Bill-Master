@@ -73,6 +73,8 @@ const source = readFileSync(new URL('../frontend/src/main.tsx', import.meta.url)
 check('spoken replies use Sarvam, never browser speech synthesis', !source.includes('speechSynthesis'));
 check('the mic uses click-to-toggle without press/release handlers',
   source.includes('onClick={toggleMic}') && !source.includes('onPointerDown={e=>{e.preventDefault();startMic()}}'));
+check('daily briefing uses the existing Sarvam playback gate',
+  source.includes("api<DailyBriefing>('/briefing/daily')") && source.includes('say(briefing.text)'));
 check('Settings includes a persistent voice switch and Sarvam availability',
   source.includes('role="switch"') && source.includes('bm-voice-enabled') && source.includes('boot?.tts'));
 const start = source.indexOf('const sendAudio=');

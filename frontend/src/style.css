@@ -1352,6 +1352,9 @@ button:disabled {
     font-size: 18px;
     font-weight: 500;
 }
+.briefing-button {
+    margin: 16px 0;
+}
 .stock-count-current {
     display: flex;
     justify-content: space-between;

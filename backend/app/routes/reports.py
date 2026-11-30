@@ -9,7 +9,7 @@ from ..db import now_iso
 from ..ledger import local_day, summarize_day, summarize_month
 from ..models import ShopIn
 from ..money import line_gross
-from ..services.analytics import previous_month
+from ..services.analytics import build_daily_briefing, previous_month
 from ..services.billing import inventory_rows, store
 
 router = APIRouter(prefix="/api", tags=["reports"])
@@ -27,6 +27,20 @@ def daily_summary(date: str | None = Query(default=None)):
         current.list_purchases(),
         current.list_adjustments(),
     )
+
+
+@router.get("/briefing/daily")
+def daily_briefing():
+    current = store()
+    customers = current.list_customers()
+    invoices = current.list_invoices()
+    payments = current.list_payments()
+    purchases = current.list_purchases()
+    adjustments = current.list_adjustments()
+    summary = summarize_day(
+        local_day(now_iso()), customers, invoices, payments, purchases, adjustments
+    )
+    return build_daily_briefing(summary, inventory_rows(current.list_items(), invoices))
 
 
 @router.get("/reports/monthly")

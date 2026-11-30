@@ -232,7 +232,13 @@ with tempfile.TemporaryDirectory(prefix="bill-master-confirm-") as temp_dir:
             sold_query = api_request(origin, "/api/understand", {"transcript": "చక్కెర ఎన్ని అమ్మాయి?"})
             check(sold_query["resolution"]["items"][0]["soldQty"] == 2,
                   "read-only sold query derives the active-invoice quantity")
-            check(snapshot(origin) == after_purchase, "parsing after saved records still writes nothing")
+            briefing = api_request(origin, "/api/briefing/daily")
+            daily_close = api_request(origin, "/api/summary/daily")
+            check(all(briefing[key] == daily_close[key]
+                      for key in ("salesPaise", "cashPaise", "udharPaise", "paymentsPaise", "outstandingPaise", "invoiceCount")),
+                  "daily briefing uses the same daily-close metrics")
+            check(snapshot(origin) == after_purchase,
+                  "parsing and daily briefing generation after saved records still write nothing")
 
             # --- undo uses the archive, so yesterday's bill is reachable ------
             second = api_request(

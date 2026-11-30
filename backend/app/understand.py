@@ -20,6 +20,7 @@ QUERY_RE = re.compile(r"(ఎంత అమ్మకం|అమ్మకం ఎం�
 UDHAR_RE = re.compile(r"(బాకీ|ఉధార్|ఉధారు|అప్పు|udhar|baaki|baki|ఖాతా)")
 CASH_RE = re.compile(r"(నగదు|క్యాష్|cash|నగదుగా|క్యాష్‌లో)")
 SEGMENT_SPLIT = re.compile(r"[,;\n।]|\s(?:మరియు|ఇంకా|తర్వాత|and|plus)\s")
+BRIEFING_RE = re.compile(r"(ఈ రోజు.*(వివరాలు|లెక్కలు|సారాంశం|బ్రీఫింగ్)|(వివరాలు|లెక్కలు|సారాంశం|బ్రీఫింగ్).*ఈ రోజు|daily briefing|today's briefing|today briefing)", re.IGNORECASE)
 STOCK_RE = re.compile(r"(స్టాక్|స్టాకు|నిల్వ|ఇన్వెంటరీ|stock|inventory)", re.IGNORECASE)
 SOLD_QUERY_RE = re.compile(r"(ఎంత అమ్మాను|ఎన్ని అమ్మాను|ఎన్ని అమ్మాయి|అమ్ముడయ్యాయి|అమ్మినవి|sold)", re.IGNORECASE)
 LOW_STOCK_RE = re.compile(r"(తక్కువ స్టాక్|స్టాక్ తక్కువ|స్టాక్ అయిపోయినవి|స్టాక్ లేనివి|స్టాక్ లేని వస్తువులు|out of stock|out-of-stock|low stock)", re.IGNORECASE)
@@ -54,6 +55,14 @@ def parse_local(transcript: str, items: list[dict], customers: list[dict]) -> di
         return unknown("empty")
 
     tokens = tokenize(text)
+
+    if BRIEFING_RE.search(text):
+        return {
+            "intent": "daily_briefing", "customer": None, "items": [], "payment_mode": None,
+            "amount": None,
+            "confidence": {"customer": 0.0, "items": 0.95, "payment_mode": 0.0, "qty": 0.0},
+            "source": "local",
+        }
 
     if LOW_STOCK_RE.search(text):
         return {

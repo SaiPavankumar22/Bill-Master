@@ -52,6 +52,11 @@ expect(
   routeFinalTranscript('చక్కెర స్టాక్ ఎంత ఉంది', { reviewOpen: true }),
   { kind: 'ignore' },
 );
+expect(
+  'review open: a daily briefing request cannot replace the pending review',
+  routeFinalTranscript('ఈ రోజు లెక్కలు చెప్పు', { reviewOpen: true }),
+  { kind: 'ignore' },
+);
 expect('review open: empty transcript is ignored', routeFinalTranscript('   ', { reviewOpen: true }), { kind: 'ignore' });
 
 console.log(`\nAll ${passed} review voice-command checks passed`);

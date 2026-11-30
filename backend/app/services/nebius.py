@@ -12,7 +12,7 @@ from .. import config
 from ..models import UNITS
 
 log = logging.getLogger("billmaster.nebius")
-INTENTS = {"new_bill", "payment", "purchase", "sales_query", "stock_query", "stock_recount", "unknown"}
+INTENTS = {"new_bill", "payment", "purchase", "sales_query", "daily_briefing", "stock_query", "stock_recount", "unknown"}
 
 UNDERSTANDING_SCHEMA = {
     "type": "object",
@@ -99,6 +99,7 @@ RULES:
 - "రమేష్ గారు 200 ఇచ్చారు" => intent "payment", customer "రమేష్", amount 200.
 - "ఈ రోజు 5000 సరుకు కొన్నాను" => intent "purchase", amount 5000.
 - "ఈ రోజు ఎంత అమ్మకం?" => intent "sales_query".
+- "ఈ రోజు లెక్కలు చెప్పు" or "daily briefing" => intent "daily_briefing", items [].
 - "చక్కెర స్టాక్ ఎంత ఉంది?" => intent "stock_query", stockQuery "current", one named item with qty null.
 - "చక్కెర ఎన్ని అమ్మాయి?" => intent "stock_query", stockQuery "sold", one named item with qty null.
 - "స్టాక్ అయిపోయినవి ఏవి?" => intent "stock_query", stockQuery "out_of_stock", items [].

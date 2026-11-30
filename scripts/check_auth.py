@@ -59,6 +59,8 @@ def main() -> int:
             check(client.delete("/api/auth/account").status_code == 401,
                   "account deletion requires the owner session")
             check(client.get("/api/items").status_code == 401, "catalog requires the owner session")
+            check(client.get("/api/briefing/daily").status_code == 401,
+                  "daily briefing requires the owner session")
             check(client.post("/api/understand", json={"transcript": "చక్కెర"}).status_code == 401,
                   "the AI parse route requires the owner session")
             check(client.get("/api/health").status_code == 200, "health stays public")
@@ -295,6 +297,12 @@ def main() -> int:
                   and second_row["currentStockQty"] == 19
                   and second_row["soldQty"] == 1,
                   "an explicit recount starts a new baseline without changing the other account")
+            first_briefing = first.get("/api/briefing/daily").json()
+            second_briefing = second.get("/api/briefing/daily").json()
+            check(first_briefing["salesPaise"] == first_invoice.json()["invoice"]["totalPaise"]
+                  and second_briefing["salesPaise"] == second_invoice.json()["invoice"]["totalPaise"]
+                  and first_briefing["salesPaise"] != second_briefing["salesPaise"],
+                  "daily briefings expose only each signed-in account's own sales")
 
             signed_out = first.post("/api/auth/logout", headers=ORIGIN)
             check(signed_out.status_code == 200 and first.get("/api/bootstrap").status_code == 401,

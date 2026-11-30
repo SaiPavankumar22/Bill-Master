@@ -104,7 +104,7 @@ export interface Adjustment {
   createdAt: string;
 }
 
-export type Intent = 'new_bill' | 'payment' | 'purchase' | 'sales_query' | 'stock_query' | 'stock_recount' | 'unknown';
+export type Intent = 'new_bill' | 'payment' | 'purchase' | 'sales_query' | 'daily_briefing' | 'stock_query' | 'stock_recount' | 'unknown';
 
 export interface UnderstoodItem {
   name: string;
@@ -187,6 +187,19 @@ export interface DailySummary {
   purchasesPaise: number;
   taxPaise: number;
   bills: Invoice[];
+}
+
+export interface DailyBriefing {
+  dateISO: string;
+  text: string;
+  salesPaise: number;
+  cashPaise: number;
+  udharPaise: number;
+  paymentsPaise: number;
+  outstandingPaise: number;
+  invoiceCount: number;
+  outOfStockCount: number;
+  outOfStockItems: { itemId: string; nameTe: string; unit: Unit; currentStockQty: number }[];
 }
 
 export interface TaxRow {

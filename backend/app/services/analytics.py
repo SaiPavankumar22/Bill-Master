@@ -6,6 +6,54 @@ from datetime import date, timedelta
 from ..ledger import local_day, month_bounds
 
 
+def _speech_rupees(paise: int) -> str:
+    return f"{paise / 100:.2f}".rstrip("0").rstrip(".")
+
+
+def build_daily_briefing(summary: dict, inventory: list[dict]) -> dict:
+    """One Telugu DTO for visible and spoken daily briefing responses."""
+    out = sorted(
+        (item for item in inventory if item["stockTracked"] and item["currentStockQty"] <= 0),
+        key=lambda item: (item["currentStockQty"], item["nameTe"]),
+    )
+    shown = out[:3]
+    invoice_count = int(summary["invoiceCount"])
+    text = (
+        f"ఈ రోజు అమ్మకం {_speech_rupees(summary['salesPaise'])} రూపాయలు, "
+        f"{invoice_count} {'బిల్లు' if invoice_count == 1 else 'బిల్లులు'}. "
+        f"నగదు {_speech_rupees(summary['cashPaise'])} రూపాయలు, "
+        f"బాకీ {_speech_rupees(summary['udharPaise'])} రూపాయలు. "
+        f"వసూలు {_speech_rupees(summary['paymentsPaise'])} రూపాయలు. "
+        f"మొత్తం బాకీ {_speech_rupees(summary['outstandingPaise'])} రూపాయలు. "
+    )
+    if shown:
+        text += "స్టాక్ అయిపోయినవి: " + ", ".join(item["nameTe"] for item in shown) + "."
+        if len(out) > len(shown):
+            text += f" ఇంకా {len(out) - len(shown)} వస్తువుల స్టాక్ అయిపోయింది."
+    else:
+        text += "స్టాక్ అయిపోయిన వస్తువులు లేవు."
+    return {
+        "dateISO": summary["dateISO"],
+        "text": text,
+        "salesPaise": summary["salesPaise"],
+        "cashPaise": summary["cashPaise"],
+        "udharPaise": summary["udharPaise"],
+        "paymentsPaise": summary["paymentsPaise"],
+        "outstandingPaise": summary["outstandingPaise"],
+        "invoiceCount": invoice_count,
+        "outOfStockCount": len(out),
+        "outOfStockItems": [
+            {
+                "itemId": item["id"],
+                "nameTe": item["nameTe"],
+                "unit": item["unit"],
+                "currentStockQty": item["currentStockQty"],
+            }
+            for item in shown
+        ],
+    }
+
+
 def previous_month(month: str) -> str:
     year, month_number = (int(part) for part in month.split("-"))
     return f"{year - (1 if month_number == 1 else 0):04d}-{12 if month_number == 1 else month_number - 1:02d}"

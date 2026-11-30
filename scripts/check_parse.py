@@ -93,6 +93,11 @@ def test_query(resolved: dict) -> None:
     assert resolved["intent"] == "sales_query", f"intent {resolved['intent']}"
 
 
+def test_daily_briefing(resolved: dict) -> None:
+    assert resolved["intent"] == "daily_briefing", f"intent {resolved['intent']}"
+    assert resolved["items"] == [], f"items {resolved['items']}"
+
+
 def test_garbled(resolved: dict) -> None:
     assert resolved["intent"] == "unknown", f"intent {resolved['intent']}"
 
@@ -158,6 +163,8 @@ CASES = [
     ("ఒక పరిమాణం స్పష్టం, మరొకటి లేదు", "రమేష్ గారికి రెండు కిలోల చక్కెర, ఆయిల్ ప్యాకెట్ బాకీలో వేయండి", test_partial_quantity),
     ("చెల్లింపు", "రమేష్ గారు 200 ఇచ్చారు", test_payment),
     ("రోజు ప్రశ్న", "ఈ రోజు ఎంత అమ్మకం?", test_query),
+    ("daily briefing voice intent", "ఈ రోజు లెక్కలు చెప్పు", test_daily_briefing),
+    ("English daily briefing voice intent", "daily briefing", test_daily_briefing),
     ("గొల్లపెట్టిన మాట", "రెండు యాక్స్ ప్యాకెట్ అండ్ సం ఏదో", test_garbled),
     ("కొనుగోలు", "ఈ రోజు 5000 సరుకు కొన్నాను", test_purchase),
     ("తెలుగు + English inventory words", "రమేష్ గారికి 2 kg sugar, one oil packet udhar", test_mixed_english),
