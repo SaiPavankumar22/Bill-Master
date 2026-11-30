@@ -8,6 +8,10 @@ from pydantic import BaseModel, ConfigDict, Field
 Unit = Literal["kg", "g", "litre", "ml", "pc", "packet", "dozen", "bag"]
 PaymentMode = Literal["cash", "udhar"]
 
+# Runtime mirrors of the literals above, for request and model-output validation.
+UNITS = {"kg", "g", "litre", "ml", "pc", "packet", "dozen", "bag"}
+TAX_RATES = {0, 5, 12, 18, 28}
+
 
 def to_camel(value: str) -> str:
     first, *rest = value.split("_")

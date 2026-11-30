@@ -7,13 +7,10 @@ from fastapi import APIRouter, HTTPException
 
 from ..db import new_id, now_iso
 from ..ledger import build_customer_ledger, balances_for, local_day, overdue_days
-from ..models import CustomerIn, CustomerPatch, ItemIn, ItemPatch
+from ..models import TAX_RATES, UNITS, CustomerIn, CustomerPatch, ItemIn, ItemPatch
 from ..services.billing import store
 
 router = APIRouter(prefix="/api", tags=["catalog"])
-
-UNITS = {"kg", "g", "litre", "ml", "pc", "packet", "dozen", "bag"}
-TAX_RATES = {0, 5, 12, 18, 28}
 
 
 # --- catalog -------------------------------------------------------------

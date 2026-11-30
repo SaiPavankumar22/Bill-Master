@@ -9,10 +9,9 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .. import config
+from ..models import UNITS
 
 log = logging.getLogger("billmaster.nebius")
-
-UNITS = {"kg", "g", "litre", "ml", "pc", "packet", "dozen", "bag"}
 INTENTS = {"new_bill", "payment", "purchase", "sales_query", "unknown"}
 
 UNDERSTANDING_SCHEMA = {

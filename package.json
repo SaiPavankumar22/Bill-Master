@@ -15,6 +15,7 @@
     "check:integrations": "python scripts/check_integrations.py",
     "check:confirm": "python scripts/check_confirm.py",
     "check:review": "node --experimental-strip-types scripts/check_review.ts",
+    "check:mic": "node --experimental-strip-types scripts/check_mic.ts",
     "check:http": "python scripts/check_http.py"
   },
   "dependencies": {
