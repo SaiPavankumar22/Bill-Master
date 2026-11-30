@@ -74,9 +74,12 @@ check('spoken replies use Sarvam, never browser speech synthesis', !source.inclu
 check('the mic uses click-to-toggle without press/release handlers',
   source.includes('onClick={toggleMic}') && !source.includes('onPointerDown={e=>{e.preventDefault();startMic()}}'));
 check('daily briefing uses the existing Sarvam playback gate',
-  source.includes("api<DailyBriefing>('/briefing/daily')") && source.includes('say(briefing.text)'));
-check('Settings includes a persistent voice switch and Sarvam availability',
-  source.includes('role="switch"') && source.includes('bm-voice-enabled') && source.includes('boot?.tts'));
+  source.includes("api<DailyBriefing>('/briefing/daily')") &&
+    source.includes('say(briefing.text)') &&
+    source.includes('stopSpeech();if(!voiceEnabled||!boot?.tts||!text.trim())return'));
+check('Settings persists the voice switch and stops playback when switched off',
+  source.includes('role="switch"') && source.includes('bm-voice-enabled') &&
+    source.includes('if(voiceEnabled)stopSpeech();setVoiceEnabled(!voiceEnabled)'));
 const start = source.indexOf('const sendAudio=');
 const end = source.indexOf('const recordForServer=', start);
 check('the upload handler is present and readable', start >= 0 && end > start);

@@ -75,22 +75,38 @@ with tempfile.TemporaryDirectory(prefix="bill-master-check-") as temp_dir:
                    "lines": [{"itemId": "naive-stock", "qty": 1}]}]
     check(billing.inventory_rows([naive_item], naive_sale)[0]["currentStockQty"] == 19,
           "naive stock counts use shop-local time against offset-aware sales")
-    briefing_fixture = build_daily_briefing({
+    briefing_summary = {
         "dateISO": "2026-11-30", "salesPaise": 12345, "cashPaise": 10000,
         "udharPaise": 2345, "paymentsPaise": 500, "outstandingPaise": 9000, "invoiceCount": 1,
-    }, [
+    }
+    daily_metric_keys = (
+        "salesPaise", "cashPaise", "udharPaise", "paymentsPaise", "outstandingPaise", "invoiceCount",
+    )
+    briefing_fixture = build_daily_briefing(briefing_summary, [
         {"id": f"out-{index}", "nameTe": f"వస్తువు {index}", "unit": "packet",
          "stockTracked": True, "currentStockQty": 0}
         for index in range(4)
-    ] + [{"id": "available", "nameTe": "అందుబాటులో", "unit": "packet",
-          "stockTracked": True, "currentStockQty": 2}])
-    check(briefing_fixture["salesPaise"] == 12345 and briefing_fixture["invoiceCount"] == 1
+    ] + [
+        {"id": "available", "nameTe": "అందుబాటులో", "unit": "packet",
+         "stockTracked": True, "currentStockQty": 2},
+        {"id": "untracked", "nameTe": "ట్రాకింగ్ లేదు", "unit": "packet",
+         "stockTracked": False, "currentStockQty": None},
+    ])
+    check(all(briefing_fixture[key] == briefing_summary[key] for key in daily_metric_keys)
           and briefing_fixture["outOfStockCount"] == 4
-          and len(briefing_fixture["outOfStockItems"]) == 3
+          and [item["itemId"] for item in briefing_fixture["outOfStockItems"]]
+          == ["out-0", "out-1", "out-2"]
+          and all(name not in briefing_fixture["text"]
+                  for name in ("వస్తువు 3", "అందుబాటులో", "ట్రాకింగ్ లేదు"))
           and "12,345" not in briefing_fixture["text"]
           and "123.45 రూపాయలు" in briefing_fixture["text"]
           and "ఇంకా 1 వస్తువుల స్టాక్ అయిపోయింది" in briefing_fixture["text"],
-          "daily briefing keeps exact metrics and limits spoken stock items to three")
+          "daily briefing keeps every exact metric and speaks only three out-of-stock items")
+    exact_total = 8_000_000_000_000_001
+    exact_briefing = build_daily_briefing({**briefing_summary, "salesPaise": exact_total}, [])
+    check(exact_briefing["salesPaise"] == exact_total
+          and "80000000000000.01 రూపాయలు" in exact_briefing["text"],
+          "large paise totals are spoken exactly without float rounding")
     empty_briefing = build_daily_briefing({
         "dateISO": "2026-11-30", "salesPaise": 0, "cashPaise": 0, "udharPaise": 0,
         "paymentsPaise": 0, "outstandingPaise": 0, "invoiceCount": 0,
@@ -240,8 +256,7 @@ with tempfile.TemporaryDirectory(prefix="bill-master-check-") as temp_dir:
           "advanced analytics joins stock value, availability and previous-month data")
     daily_briefing = reports.daily_briefing()
     daily_close = reports.daily_summary(date=today)
-    check(all(daily_briefing[key] == daily_close[key]
-              for key in ("salesPaise", "cashPaise", "udharPaise", "paymentsPaise", "outstandingPaise", "invoiceCount"))
+    check(all(daily_briefing[key] == daily_close[key] for key in daily_metric_keys)
           and daily_briefing["outOfStockCount"] == 0,
           "daily briefing route reuses the exact daily-close values")
     invoices.void_invoice(tracked_sale["id"])

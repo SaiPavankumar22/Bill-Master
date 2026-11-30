@@ -32,15 +32,10 @@ def daily_summary(date: str | None = Query(default=None)):
 @router.get("/briefing/daily")
 def daily_briefing():
     current = store()
-    customers = current.list_customers()
-    invoices = current.list_invoices()
-    payments = current.list_payments()
-    purchases = current.list_purchases()
-    adjustments = current.list_adjustments()
-    summary = summarize_day(
-        local_day(now_iso()), customers, invoices, payments, purchases, adjustments
+    return build_daily_briefing(
+        daily_summary(date=None),
+        inventory_rows(current.list_items(), current.list_invoices()),
     )
-    return build_daily_briefing(summary, inventory_rows(current.list_items(), invoices))
 
 
 @router.get("/reports/monthly")

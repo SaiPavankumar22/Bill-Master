@@ -7,7 +7,9 @@ from ..ledger import local_day, month_bounds
 
 
 def _speech_rupees(paise: int) -> str:
-    return f"{paise / 100:.2f}".rstrip("0").rstrip(".")
+    rupees, remainder = divmod(abs(paise), 100)
+    amount = f"{rupees}.{remainder:02d}".rstrip("0").rstrip(".")
+    return f"{'-' if paise < 0 else ''}{amount}"
 
 
 def build_daily_briefing(summary: dict, inventory: list[dict]) -> dict:

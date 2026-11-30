@@ -7,6 +7,7 @@
  * never be handed to the parser where it could replace the reviewed draft.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { routeFinalTranscript } from '../frontend/src/voice.ts';
 
 let passed = 0;
@@ -58,5 +59,17 @@ expect(
   { kind: 'ignore' },
 );
 expect('review open: empty transcript is ignored', routeFinalTranscript('   ', { reviewOpen: true }), { kind: 'ignore' });
+
+const source = readFileSync(new URL('../frontend/src/main.tsx', import.meta.url), 'utf8');
+const loaderStart = source.indexOf('const showDailyBriefing=');
+const loaderEnd = source.indexOf('const brief=', loaderStart);
+const briefingLoader = loaderStart >= 0 && loaderEnd > loaderStart ? source.slice(loaderStart, loaderEnd) : '';
+expect(
+  'the visible briefing button cannot clear a pending review',
+  briefingLoader.includes('setMessage(briefing.text)') &&
+    briefingLoader.includes('say(briefing.text)') &&
+    !briefingLoader.includes('setParsed'),
+  true,
+);
 
 console.log(`\nAll ${passed} review voice-command checks passed`);
