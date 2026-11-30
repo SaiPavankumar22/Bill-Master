@@ -13,6 +13,8 @@
     "check:parse": "python scripts/check_parse.py",
     "check:api": "python scripts/check_api.py",
     "check:integrations": "python scripts/check_integrations.py",
+    "check:confirm": "python scripts/check_confirm.py",
+    "check:review": "node --experimental-strip-types scripts/check_review.ts",
     "check:http": "python scripts/check_http.py"
   },
   "dependencies": {

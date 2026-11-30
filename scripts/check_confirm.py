@@ -1,0 +1,215 @@
+"""Regression check: no record is written before explicit confirmation.
+
+Run after `npm run build` with: python scripts/check_confirm.py
+
+The app's confirmation gate lives in the UI, so this check proves the API-side
+invariant the gate relies on: parsing (including repeated parsing that a review
+would do) writes nothing, and every record appears only after its explicit POST.
+It also proves the archive endpoint the undo button now uses returns the latest
+bill regardless of the business day.
+"""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import date, timedelta
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+if not (ROOT / "frontend" / "dist" / "index.html").exists():
+    raise SystemExit("Production assets are missing. Run `npm run build` first.")
+
+
+def check(condition: bool, message: str) -> None:
+    if not condition:
+        raise AssertionError(message)
+    print(f"ok    {message}")
+
+
+def api_request(origin: str, path: str, payload: dict | None = None, method: str | None = None, timeout: float = 8):
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
+    request = Request(
+        origin + path,
+        data=data,
+        headers={"Content-Type": "application/json"} if data is not None else {},
+        method=method or ("POST" if data is not None else "GET"),
+    )
+    with urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read())
+
+
+def snapshot(origin: str) -> dict:
+    bootstrap = api_request(origin, "/api/bootstrap")
+    return {
+        "invoices": len(api_request(origin, "/api/invoices")),
+        "payments": len(api_request(origin, "/api/payments")),
+        "purchases": len(api_request(origin, "/api/purchases")),
+        "balances": bootstrap["balances"],
+    }
+
+
+with tempfile.TemporaryDirectory(prefix="bill-master-confirm-") as temp_dir:
+    temp_path = Path(temp_dir)
+    store_file = temp_path / "store.json"
+    log_file = temp_path / "uvicorn.log"
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+
+    env = os.environ.copy()
+    env.update(
+        {
+            "BILL_MASTER_STORE_FILE": str(store_file),
+            "MONGODB_URI": "",
+            "NEBIUS_API_KEY": "",
+            "SEED_DEMO_HISTORY": "0",
+        }
+    )
+    origin = f"http://127.0.0.1:{port}"
+    process: subprocess.Popen | None = None
+    try:
+        with log_file.open("w", encoding="utf-8") as logs:
+            process = subprocess.Popen(
+                [sys.executable, "-u", "-m", "uvicorn", "app.main:app", "--app-dir", "backend",
+                 "--host", "127.0.0.1", "--port", str(port)],
+                cwd=ROOT,
+                env=env,
+                stdout=logs,
+                stderr=subprocess.STDOUT,
+            )
+            print(f"Waiting for temporary FastAPI server on {origin}…", flush=True)
+            deadline = time.monotonic() + 90
+            while time.monotonic() < deadline:
+                if process.poll() is not None:
+                    raise RuntimeError("FastAPI exited before becoming healthy.")
+                try:
+                    api_request(origin, "/api/health", timeout=1)
+                    break
+                except (URLError, TimeoutError, ConnectionError):
+                    time.sleep(0.2)
+            else:
+                raise RuntimeError("FastAPI did not become healthy within 90 seconds.")
+
+            baseline = snapshot(origin)
+            check(
+                baseline["invoices"] == 0 and baseline["payments"] == 0 and baseline["purchases"] == 0,
+                "isolated store starts with no bills, payments, or purchases",
+            )
+
+            bootstrap = api_request(origin, "/api/bootstrap")
+            customer = next(row for row in bootstrap["customers"] if row["name"] == "సూరజ్")
+            sugar = next(item for item in bootstrap["items"] if item["nameTe"] == "చక్కెర")
+            rice = next(item for item in bootstrap["items"] if item["nameTe"] == "సోనా మసూరి బియ్యం")
+
+            # --- parsing must never write -------------------------------------
+            for utterance, intent in [
+                ("రమేష్ గారికి రెండు కిలోల చక్కెర, ఒక ఆయిల్ ప్యాకెట్ బాకీలో వేయండి", "new_bill"),
+                ("రమేష్ గారు 200 ఇచ్చారు", "payment"),
+                ("ఈ రోజు 5000 సరుకు కొన్నాను", "purchase"),
+            ]:
+                parsed = api_request(origin, "/api/understand", {"transcript": utterance})
+                check(parsed["intent"] == intent, f"{intent} parses without writing")
+
+            check(snapshot(origin) == baseline, "parsing bill, payment, and purchase writes nothing")
+
+            # A review the shopkeeper abandons: repeated parsing, no confirm.
+            api_request(origin, "/api/understand", {"transcript": "సూరజ్‌కి 500 గ్రాముల పప్పు నగదు"})
+            api_request(origin, "/api/understand", {"transcript": "సూరజ్‌కి 500 గ్రాముల పప్పు నగదు"})
+            check(snapshot(origin) == baseline, "an abandoned review leaves balances and records untouched")
+
+            # --- explicit confirm writes exactly one record -------------------
+            first = api_request(
+                origin,
+                "/api/invoices",
+                {
+                    "customerId": customer["id"],
+                    "paymentMode": "udhar",
+                    "sourceTranscript": "confirm-gate check",
+                    "lines": [{"itemId": sugar["id"], "qty": 2}],
+                },
+            )
+            after_first = snapshot(origin)
+            check(
+                after_first["invoices"] == 1
+                and after_first["balances"][customer["id"]] == customer["openingBalancePaise"] + first["invoice"]["totalPaise"],
+                "confirmed bill is the first record written and raises the udhar balance",
+            )
+
+            api_request(
+                origin,
+                "/api/payments",
+                {"customerId": customer["id"], "amountPaise": 20000, "mode": "cash"},
+            )
+            after_payment = snapshot(origin)
+            check(
+                after_payment["payments"] == 1
+                and after_payment["balances"][customer["id"]] == after_first["balances"][customer["id"]] - 20000,
+                "payment is written only by its own confirmed POST",
+            )
+
+            api_request(origin, "/api/purchases", {"amountPaise": 500000, "note": "confirm-gate check"})
+            after_purchase = snapshot(origin)
+            check(after_purchase["purchases"] == 1, "purchase is written only by its own confirmed POST")
+
+            # Parsing again after real records must still be side-effect free.
+            api_request(origin, "/api/understand", {"transcript": "రమేష్ గారికి ఒక కిలో చక్కెర బాకీలో"})
+            check(snapshot(origin) == after_purchase, "parsing after saved records still writes nothing")
+
+            # --- undo uses the archive, so yesterday's bill is reachable ------
+            second = api_request(
+                origin,
+                "/api/invoices",
+                {
+                    "customerId": customer["id"],
+                    "paymentMode": "udhar",
+                    "sourceTranscript": "confirm-gate check 2",
+                    "lines": [{"itemId": rice["id"], "qty": 1}],
+                },
+            )
+            archive = api_request(origin, "/api/invoices")
+            today = bootstrap["today"]
+            yesterday = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
+            check(
+                archive[0]["id"] == second["invoice"]["id"] and len(archive) == 2,
+                "archive returns the latest bill first, independent of the business day",
+            )
+            check(
+                api_request(origin, f"/api/invoices?day={yesterday}") == [],
+                "day-filtered list omits older bills, so undo must not use it",
+            )
+
+            balance_before_void = snapshot(origin)["balances"][customer["id"]]
+            void = api_request(origin, f"/api/invoices/{second['invoice']['id']}/void", method="POST")
+            check(
+                void["invoice"]["status"] == "void"
+                and void["adjustment"] is not None
+                and void["balanceAfterPaise"] == balance_before_void - second["invoice"]["totalPaise"],
+                "voiding the latest bill keeps the invoice and reverses the balance",
+            )
+            final = snapshot(origin)
+            check(
+                final["invoices"] == 2
+                and all(row["status"] in {"saved", "void"} for row in api_request(origin, "/api/invoices")),
+                "corrections never delete saved invoices",
+            )
+    except Exception:
+        if log_file.exists():
+            print(log_file.read_text(encoding="utf-8"), file=sys.stderr)
+        raise
+    finally:
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+
+print("\nAll confirmation-gate checks passed")

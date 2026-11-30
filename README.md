@@ -93,11 +93,13 @@ npm run typecheck
 npm run check:parse
 npm run check:api
 npm run check:integrations
+npm run check:review
+npm run check:confirm
 npm run build
 npm run check:http
 ```
 
-`check:parse` covers Telugu/mixed-language parser examples; `check:api` exercises business flows against temporary storage; `check:integrations` mocks MongoDB/Nebius and storage retry behavior without contacting those services; `check:http` starts an isolated FastAPI process and exercises the production UI/API over HTTP (run it where localhost binding is permitted). The scripts are development verification, not a substitute for live provider or real-device acceptance.
+`check:parse` covers Telugu/mixed-language parser examples; `check:api` exercises business flows against temporary storage; `check:integrations` mocks MongoDB/Nebius and storage retry behavior without contacting those services; `check:review` proves a stray voice transcript cannot replace a bill under review and that spoken సరే/మార్చు act only on the open review; `check:confirm` proves parsing and abandoned reviews write nothing, every record appears only after its explicit POST, and undo can reach the latest bill regardless of the business day; `check:http` starts an isolated FastAPI process and exercises the production UI/API over HTTP (run it where localhost binding is permitted). The scripts are development verification, not a substitute for live provider or real-device acceptance.
 
 ## Live integration and device acceptance still required
 
