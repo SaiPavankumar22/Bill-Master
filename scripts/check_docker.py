@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import os
-from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 SMOKE = os.environ.get("SMOKE_ORIGIN", "http://127.0.0.1:8001")
@@ -48,7 +47,7 @@ def check(condition: bool, message: str) -> None:
 def daily_or_none(origin: str):
     try:
         return api(origin, "/api/summary/daily")
-    except (URLError, TimeoutError, ConnectionError, OSError):
+    except OSError:  # URLError, TimeoutError and ConnectionError are all OSErrors
         return None
 
 

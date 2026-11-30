@@ -51,11 +51,9 @@
 .app{display:grid;grid-template-columns:216px minmax(0,1fr);padding-bottom:0}
 .top{grid-column:1/-1}
 .app main{grid-column:2;grid-row:2;margin:0;padding:30px 26px}
-.bottom-nav,[data-theme="dark"] .bottom-nav{position:sticky;top:78px;bottom:auto;left:auto;right:auto;grid-column:1;grid-row:2;align-self:start;height:calc(100vh - 78px);margin:0;max-width:none;flex-direction:column;justify-content:flex-start;gap:6px;padding:22px 12px;border-top:0;border-right:1px solid var(--line);border-radius:0;box-shadow:none;background:transparent}
+.app .bottom-nav{position:sticky;top:78px;grid-column:1;grid-row:2;align-self:start;margin:0;height:calc(100vh - 78px);flex-direction:column;justify-content:flex-start;gap:6px;padding:22px 12px;border-top:0;border-right:1px solid var(--line);border-radius:0;box-shadow:none;background:transparent}
 .bottom-nav button{flex-direction:row;align-items:center;gap:12px;width:100%;min-width:0;padding:11px 14px;border-radius:12px;text-align:left}
 .bottom-nav button.active{background:var(--mint)}
-.bottom-nav button span{font-size:22px}
-.hero{padding:30px 40px}
 }
 @media(max-width:520px){.report-toolbar input[type=month]{flex-basis:100%}}
 .report-month{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:1 0 100%}.report-month label{display:grid;gap:4px;font-weight:700}.report-month select{width:100%;min-width:0;min-height:48px;padding:9px 11px;border:1px solid #dfe6df;border-radius:10px;background:#fff}
