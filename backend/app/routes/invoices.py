@@ -1,7 +1,9 @@
 """HTTP routes: bills, the latest bill and audit-preserving void."""
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query
+from typing import Annotated
+
+from fastapi import APIRouter, Header, HTTPException, Query
 
 from ..db import new_id, now_iso
 from ..ledger import local_day
@@ -13,7 +15,12 @@ router = APIRouter(prefix="/api", tags=["invoices"])
 
 
 @router.post("/invoices")
-def create_invoice(payload: InvoiceIn):
+def create_invoice(
+    payload: InvoiceIn,
+    idempotency_key: Annotated[
+        str | None, Header(alias="Idempotency-Key", min_length=16, max_length=128)
+    ] = None,
+):
     current = store()
     if not payload.lines:
         raise HTTPException(status_code=422, detail="బిల్లులో వస్తువులు లేవు")
@@ -79,11 +86,12 @@ def create_invoice(payload: InvoiceIn):
             "status": "saved",
             "sourceTranscript": payload.source_transcript,
             "createdAt": date_iso,
-        }
+        },
+        idempotency_key,
     )
     return {
         "invoice": invoice,
-        "balanceAfterPaise": balance_after,
+        "balanceAfterPaise": invoice["balanceAfterPaise"],
     }
 
 

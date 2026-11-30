@@ -244,24 +244,31 @@ def main() -> int:
                 "lines": [{"itemId": first_item["id"], "qty": 1}],
             }, headers=ORIGIN).status_code == 404, "one account cannot bill another account's catalog item")
 
-            first_invoice = first.post("/api/invoices", json={
+            first_invoice_payload = {
                 "customerId": None, "paymentMode": "cash", "sourceTranscript": "first shop sale",
                 "lines": [{"itemId": first_item["id"], "qty": 1}],
-            }, headers=ORIGIN)
-            second_invoice = second.post("/api/invoices", json={
+            }
+            second_invoice_payload = {
                 "customerId": None, "paymentMode": "cash", "sourceTranscript": "second shop sale",
                 "lines": [{"itemId": second_item["id"], "qty": 1}],
-            }, headers=ORIGIN)
+            }
+            shared_key = {**ORIGIN, "Idempotency-Key": "shared-invoice-retry-key"}
+            first_invoice = first.post("/api/invoices", json=first_invoice_payload, headers=shared_key)
+            second_invoice = second.post("/api/invoices", json=second_invoice_payload, headers=shared_key)
             check(first_invoice.status_code == 200 and second_invoice.status_code == 200
                   and first_invoice.json()["invoice"]["number"] == second_invoice.json()["invoice"]["number"]
                   and first_invoice.json()["invoice"]["shopId"] == first_shop
                   and second_invoice.json()["invoice"]["shopId"] == second_shop,
                   "both shops can bill independently with isolated invoice counters")
-            check([row["id"] for row in first.get("/api/invoices").json()]
+            first_replay = first.post("/api/invoices", json=first_invoice_payload, headers=shared_key)
+            second_replay = second.post("/api/invoices", json=second_invoice_payload, headers=shared_key)
+            check(first_replay.json() == first_invoice.json()
+                  and second_replay.json() == second_invoice.json()
+                  and [row["id"] for row in first.get("/api/invoices").json()]
                   == [first_invoice.json()["invoice"]["id"]]
                   and [row["id"] for row in second.get("/api/invoices").json()]
                   == [second_invoice.json()["invoice"]["id"]],
-                  "invoice archives never mix accounts")
+                  "same-key HTTP replays return only each account's original invoice")
 
             first_query = first.post("/api/understand", json={
                 "transcript": "మొదటి చక్కెర స్టాక్ ఎంత ఉంది?",

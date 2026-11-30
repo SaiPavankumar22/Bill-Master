@@ -302,7 +302,12 @@ class FakeCollection:
                 doc[key] = int(doc.get(key, 0)) + value
 
     def find_one_and_update(self, query: dict, update: dict, upsert: bool, return_document):
-        doc = self.documents.setdefault(query["_id"], {"_id": query["_id"]})
+        doc = next((doc for doc in self.documents.values() if self._matches(doc, query)), None)
+        if doc is None:
+            if not upsert:
+                return None
+            doc = {"_id": query["_id"], **update.get("$setOnInsert", {})}
+            self.documents[query["_id"]] = doc
         for key, value in update.get("$inc", {}).items():
             doc[key] = int(doc.get(key, 0)) + value
         return dict(doc)
@@ -364,6 +369,17 @@ with patch("pymongo.MongoClient", FakeMongoClient):
     check(mongo.db.items.documents["foreign"]["shopId"] == "other", "the foreign record survives the refused upsert")
     check(mongo.get_invoice("bill-1")["status"] == "void",
           "Mongo adapter patches audit-preserving invoice status")
+    once_invoice = mongo.add_invoice({"number": "once"}, "shared-retry-key")
+    once_payment = mongo.add_payment({"amountPaise": 100}, "shared-retry-key")
+    once_purchase = mongo.add_purchase({"amountPaise": 200}, "shared-retry-key")
+    check(mongo.add_invoice({"number": "changed"}, "shared-retry-key") == once_invoice
+          and mongo.add_payment({"amountPaise": 999}, "shared-retry-key") == once_payment
+          and mongo.add_purchase({"amountPaise": 999}, "shared-retry-key") == once_purchase,
+          "Mongo atomic set-on-insert returns original invoice, payment and purchase documents")
+    with db.shop_scope("other"):
+        other_purchase = mongo.add_purchase({"amountPaise": 300}, "shared-retry-key")
+        check(other_purchase["id"] != once_purchase["id"] and other_purchase["amountPaise"] == 300,
+              "the same Mongo idempotency key is isolated by account")
     with db.shop_scope("other"):
         check(mongo.get_item("foreign")["shopId"] == "other" and mongo.get_item("sugar") is None,
               "Mongo request scope selects only the current account's tagged records")

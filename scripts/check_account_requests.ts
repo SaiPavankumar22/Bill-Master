@@ -1,6 +1,8 @@
 /** Isolated regression: an old account response must never reach the next UI. */
 import assert from 'node:assert/strict';
-import { AccountRequestGate, isPrivateApiPath } from '../frontend/src/accountRequests.ts';
+import {
+  AccountRequestGate, idempotentWrite, isPrivateApiPath, type PendingWrite,
+} from '../frontend/src/accountRequests.ts';
 
 let passed = 0;
 function check(label: string, condition: boolean): void {
@@ -72,5 +74,21 @@ check('a late old failure cannot populate the next account UI', !staleErrorReach
 const activeError = new Error('current account failure');
 await assert.rejects(gate.run(async () => { throw activeError; }), activeError);
 check('a current account failure still reaches its caller', true);
+
+const pending: { current: PendingWrite | null } = { current: null };
+const firstWrite = idempotentWrite(pending, { amountPaise: 100 });
+const firstKey = (firstWrite.headers as Record<string, string>)['Idempotency-Key'];
+const retryWrite = idempotentWrite(pending, { amountPaise: 100 });
+check('an intentional retry reuses the same reviewed write key',
+  firstKey.length === 36
+  && (retryWrite.headers as Record<string, string>)['Idempotency-Key'] === firstKey
+  && retryWrite.body === firstWrite.body);
+const changedWrite = idempotentWrite(pending, { amountPaise: 101 });
+check('editing the reviewed payload rotates its idempotency key',
+  (changedWrite.headers as Record<string, string>)['Idempotency-Key'] !== firstKey);
+pending.current = null;
+const freshWrite = idempotentWrite(pending, { amountPaise: 100 });
+check('a completed or account-cleared write receives a fresh key',
+  (freshWrite.headers as Record<string, string>)['Idempotency-Key'] !== firstKey);
 
 console.log(`\nAll ${passed} account-request isolation checks passed`);

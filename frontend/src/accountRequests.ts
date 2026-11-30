@@ -42,4 +42,22 @@ export class AccountRequestGate {
   }
 }
 
+export type PendingWrite = { fingerprint: string; key: string };
+
+/** Reuse a key for the same reviewed write; rotate it when the payload changes. */
+export const idempotentWrite = (
+  ref: { current: PendingWrite | null },
+  body: unknown,
+): RequestInit => {
+  const fingerprint = JSON.stringify(body);
+  if (ref.current?.fingerprint !== fingerprint) {
+    ref.current = { fingerprint, key: crypto.randomUUID() };
+  }
+  return {
+    method: 'POST',
+    headers: { 'Idempotency-Key': ref.current.key },
+    body: fingerprint,
+  };
+};
+
 export const accountRequests = new AccountRequestGate();

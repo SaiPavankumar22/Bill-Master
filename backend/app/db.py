@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 from contextlib import contextmanager
@@ -80,6 +81,9 @@ class Store:
     def _insert(self, collection: str, doc: dict) -> dict:
         raise NotImplementedError
 
+    def _insert_once(self, collection: str, doc: dict) -> dict:
+        raise NotImplementedError
+
     def _get(self, collection: str, doc_id: str) -> dict | None:
         raise NotImplementedError
 
@@ -88,6 +92,14 @@ class Store:
 
     def _next_seq(self, key: str) -> int:
         raise NotImplementedError
+
+    def _create_once(self, collection: str, doc: dict, key: str | None) -> dict:
+        if key is None:
+            return self._insert(collection, doc)
+        digest = hashlib.sha256(
+            f"{self.shop_id}\0{collection}\0{key}".encode("utf-8")
+        ).hexdigest()
+        return self._insert_once(collection, {**doc, "id": digest})
 
     # --- shop -----------------------------------------------------------
     def _default_shop(self) -> dict:
@@ -167,8 +179,8 @@ class Store:
     def get_invoice(self, invoice_id: str) -> dict | None:
         return self._get("invoices", invoice_id)
 
-    def add_invoice(self, doc: dict) -> dict:
-        return self._insert("invoices", doc)
+    def add_invoice(self, doc: dict, idempotency_key: str | None = None) -> dict:
+        return self._create_once("invoices", doc, idempotency_key)
 
     def set_invoice_status(self, invoice_id: str, status: str) -> dict | None:
         return self._patch("invoices", invoice_id, {"status": status})
@@ -183,14 +195,14 @@ class Store:
     def list_payments(self) -> list[dict]:
         return sorted(self._all("payments"), key=lambda payment: payment["dateISO"], reverse=True)
 
-    def add_payment(self, doc: dict) -> dict:
-        return self._insert("payments", doc)
+    def add_payment(self, doc: dict, idempotency_key: str | None = None) -> dict:
+        return self._create_once("payments", doc, idempotency_key)
 
     def list_purchases(self) -> list[dict]:
         return sorted(self._all("purchases"), key=lambda purchase: purchase["dateISO"], reverse=True)
 
-    def add_purchase(self, doc: dict) -> dict:
-        return self._insert("purchases", doc)
+    def add_purchase(self, doc: dict, idempotency_key: str | None = None) -> dict:
+        return self._create_once("purchases", doc, idempotency_key)
 
     def list_adjustments(self) -> list[dict]:
         return sorted(self._all("adjustments"), key=lambda adjustment: adjustment["dateISO"], reverse=True)
@@ -262,6 +274,13 @@ class FileStore(Store):
             self.state["collections"].setdefault(collection, []).append(copy.deepcopy(doc))
             self._write()
             return copy.deepcopy(doc)
+
+    def _insert_once(self, collection: str, doc: dict) -> dict:
+        with self.lock:
+            existing = self._get(collection, doc["id"])
+            if existing is not None:
+                return existing
+            return self._insert(collection, doc)
 
     def _get(self, collection: str, doc_id: str) -> dict | None:
         with self.lock:
@@ -420,6 +439,20 @@ class MongoStore(Store):
         query = {"_id": doc["id"], **self._filter(collection)}
         self.db[collection].replace_one(query, {**doc, "_id": doc["id"]}, upsert=True)
         return doc
+
+    def _insert_once(self, collection: str, doc: dict) -> dict:
+        from pymongo import ReturnDocument
+
+        if self._scoped(collection):
+            doc = {**doc, "shopId": self.shop_id}
+        stored = self.db[collection].find_one_and_update(
+            {"_id": doc["id"], **self._filter(collection)},
+            {"$setOnInsert": {**doc, "_id": doc["id"]}},
+            upsert=True,
+            return_document=ReturnDocument.AFTER,
+        )
+        stored.pop("_id", None)
+        return stored
 
     def _get(self, collection: str, doc_id: str) -> dict | None:
         query = {"_id": doc_id, **self._filter(collection)}

@@ -1,7 +1,9 @@
 """HTTP routes: payments and purchases."""
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from typing import Annotated
+
+from fastapi import APIRouter, Header, HTTPException
 
 from ..db import new_id, now_iso
 from ..models import PaymentIn, PurchaseIn
@@ -11,13 +13,19 @@ router = APIRouter(prefix="/api", tags=["records"])
 
 
 @router.post("/payments")
-def create_payment(payload: PaymentIn):
+def create_payment(
+    payload: PaymentIn,
+    idempotency_key: Annotated[
+        str | None, Header(alias="Idempotency-Key", min_length=16, max_length=128)
+    ] = None,
+):
     current = store()
     customer = current.get_customer(payload.customer_id)
     if not customer:
         raise HTTPException(status_code=404, detail="కస్టమర్ కనబడలేదు")
     if payload.amount_paise <= 0:
         raise HTTPException(status_code=422, detail="మొత్తం కావాలి")
+    balance_after = all_balances().get(customer["id"], 0) - int(payload.amount_paise)
     payment = current.add_payment(
         {
             "id": new_id(),
@@ -26,12 +34,13 @@ def create_payment(payload: PaymentIn):
             "amountPaise": int(payload.amount_paise),
             "mode": payload.mode,
             "note": payload.note,
+            "balanceAfterPaise": balance_after,
             "dateISO": now_iso(),
             "createdAt": now_iso(),
-        }
+        },
+        idempotency_key,
     )
-    balances = all_balances()
-    return {"payment": payment, "balanceAfterPaise": balances.get(customer["id"], 0)}
+    return {"payment": payment, "balanceAfterPaise": payment["balanceAfterPaise"]}
 
 
 @router.get("/payments")
@@ -40,7 +49,12 @@ def list_payments():
 
 
 @router.post("/purchases")
-def create_purchase(payload: PurchaseIn):
+def create_purchase(
+    payload: PurchaseIn,
+    idempotency_key: Annotated[
+        str | None, Header(alias="Idempotency-Key", min_length=16, max_length=128)
+    ] = None,
+):
     if payload.amount_paise <= 0:
         raise HTTPException(status_code=422, detail="మొత్తం కావాలి")
     purchase = store().add_purchase(
@@ -50,7 +64,8 @@ def create_purchase(payload: PurchaseIn):
             "note": payload.note or "సరుకు కొనుగోలు",
             "dateISO": now_iso(),
             "createdAt": now_iso(),
-        }
+        },
+        idempotency_key,
     )
     return purchase
 
