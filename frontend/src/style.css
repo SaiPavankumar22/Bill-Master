@@ -921,7 +921,7 @@ button:disabled {
     display: block;
     font-size: clamp(18px,5vw,24px);
     margin: 4px 0;
-    color: #20362a;
+    color: var(--text);
     font-family: 'Manrope','Noto Sans Telugu',sans-serif;
     font-variant-numeric: tabular-nums;
     letter-spacing: -.035em;
