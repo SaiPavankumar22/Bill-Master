@@ -15,6 +15,7 @@
     "check:integrations": "python scripts/check_integrations.py",
     "check:confirm": "python scripts/check_confirm.py",
     "check:review": "node --experimental-strip-types scripts/check_review.ts",
+    "check:inventory": "node --experimental-strip-types scripts/check_inventory.ts",
     "check:mic": "node --experimental-strip-types scripts/check_mic.ts",
     "check:http": "python scripts/check_http.py",
     "check:docker": "python scripts/check_docker.py",
