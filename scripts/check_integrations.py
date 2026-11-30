@@ -348,6 +348,13 @@ with patch("pymongo.MongoClient", FakeMongoClient):
           "Mongo adapter stamps inserts, scopes reads, lists, and strips storage IDs")
     check(mongo.update_item("sugar", {"shopId": "caller-shop"})["shopId"] == config.SHOP_ID,
           "Mongo adapter does not allow a patch to transfer shop ownership")
+    mongo.update_item("sugar", {"reorderLevel": 5, "targetStock": 10})
+    check(mongo.get_item("sugar")["reorderLevel"] == 5
+          and mongo.get_item("sugar")["targetStock"] == 10,
+          "Mongo adapter persists optional reorder fields")
+    cleared = mongo.update_item("sugar", {"reorderLevel": None, "targetStock": None})
+    check(cleared["reorderLevel"] is None and cleared["targetStock"] is None,
+          "Mongo adapter preserves explicitly cleared reorder fields")
     mongo.db.items.documents["foreign"] = {"_id": "foreign", "id": "foreign", "shopId": "other"}
     try:
         mongo.add_item({"id": "foreign", "nameTe": "do not overwrite"})

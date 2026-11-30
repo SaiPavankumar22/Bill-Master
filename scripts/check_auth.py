@@ -188,7 +188,8 @@ def main() -> int:
                   "the first public account starts with no demo profile, items, customers or balances")
             first_shop = first_boot.json()["shop"]["id"]
             first_item_response = first.post("/api/items", json={
-                "nameTe": "మొదటి చక్కెర", "unit": "packet", "pricePaise": 1000, "taxRate": 5, "stockQty": 10,
+                "nameTe": "మొదటి చక్కెర", "unit": "packet", "pricePaise": 1000, "taxRate": 5,
+                "stockQty": 10, "reorderLevel": 10, "targetStock": 40,
             }, headers=ORIGIN)
             check(first_item_response.status_code == 200
                   and first_item_response.json()["shopId"] == first_shop,
@@ -214,7 +215,8 @@ def main() -> int:
                   and second_boot.json()["customers"] == [],
                   "each public account receives a distinct empty shop")
             second_item_response = second.post("/api/items", json={
-                "nameTe": "రెండో పప్పు", "unit": "packet", "pricePaise": 2000, "taxRate": 5, "stockQty": 20,
+                "nameTe": "రెండో పప్పు", "unit": "packet", "pricePaise": 2000, "taxRate": 5,
+                "stockQty": 20, "reorderLevel": 5, "targetStock": 30,
             }, headers=ORIGIN)
             check(second_item_response.status_code == 200
                   and second_item_response.json()["shopId"] == second_shop,
@@ -286,14 +288,17 @@ def main() -> int:
                   and after_review["currentStockQty"] == before_review["currentStockQty"] == 9
                   and after_review["stockCountedAt"] == before_review["stockCountedAt"],
                   "parsing a physical recount does not change stock or its baseline before confirmation")
-            check(second.patch(f"/api/items/{first_item['id']}", json={"stockQty": 99},
-                               headers=ORIGIN).status_code == 404,
-                  "one account cannot confirm a recount against another account's item")
+            check(second.patch(f"/api/items/{first_item['id']}", json={
+                "stockQty": 99, "reorderLevel": 0, "targetStock": 1,
+            }, headers=ORIGIN).status_code == 404,
+                  "one account cannot change another account's stock or reorder fields")
             confirmed = first.patch(f"/api/items/{first_item['id']}", json={"stockQty": 25}, headers=ORIGIN)
             confirmed_row = next(row for row in first.get("/api/items").json() if row["id"] == first_item["id"])
             second_row = next(row for row in second.get("/api/items").json() if row["id"] == second_item["id"])
             check(confirmed.status_code == 200 and confirmed_row["currentStockQty"] == 25
                   and confirmed_row["stockCountedAt"] != before_review["stockCountedAt"]
+                  and confirmed_row["reorderLevel"] == 10 and confirmed_row["targetStock"] == 40
+                  and not confirmed_row["lowStock"] and confirmed_row["suggestedOrderQty"] == 15
                   and second_row["currentStockQty"] == 19
                   and second_row["soldQty"] == 1,
                   "an explicit recount starts a new baseline without changing the other account")
@@ -316,8 +321,14 @@ def main() -> int:
                   }]
                   and second_briefing["outOfStockCount"] == 0
                   and second_briefing["outOfStockItems"] == []
-                  and second_item["nameTe"] not in first_briefing["text"],
-                  "daily briefings never expose another account's out-of-stock items")
+                  and first_briefing["stockAlertCount"] == 1
+                  and first_briefing["stockAlertItems"][0]["itemId"] == first_item["id"]
+                  and first_briefing["stockAlertItems"][0]["suggestedOrderQty"] == 40
+                  and second_briefing["stockAlertCount"] == 0
+                  and second_briefing["stockAlertItems"] == []
+                  and second_item["nameTe"] not in first_briefing["text"]
+                  and first_item["nameTe"] not in second_briefing["text"],
+                  "daily briefings never expose another account's stock or reorder guidance")
 
             signed_out = first.post("/api/auth/logout", headers=ORIGIN)
             check(signed_out.status_code == 200 and first.get("/api/bootstrap").status_code == 401,

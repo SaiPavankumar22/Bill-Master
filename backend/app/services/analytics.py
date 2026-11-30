@@ -12,13 +12,38 @@ def _speech_rupees(paise: int) -> str:
     return f"{'-' if paise < 0 else ''}{amount}"
 
 
+UNIT_SPEECH = {
+    "kg": "కిలోలు", "g": "గ్రాములు", "litre": "లీటర్లు", "ml": "మి.లీ.",
+    "pc": "పీస్లు", "packet": "ప్యాకెట్లు", "dozen": "డజన్లు", "bag": "బస్తాలు",
+}
+
+
+def _speech_quantity(quantity: float) -> str:
+    return f"{quantity:.3f}".rstrip("0").rstrip(".")
+
+
+def stock_alert_details(item: dict) -> dict:
+    return {
+        "itemId": item["id"],
+        "nameTe": item["nameTe"],
+        "unit": item["unit"],
+        "currentStockQty": item["currentStockQty"],
+        "lowStock": bool(item.get("lowStock")),
+        "reorderLevel": item.get("reorderLevel"),
+        "targetStock": item.get("targetStock"),
+        "suggestedOrderQty": item.get("suggestedOrderQty"),
+    }
+
+
 def build_daily_briefing(summary: dict, inventory: list[dict]) -> dict:
     """One Telugu DTO for visible and spoken daily briefing responses."""
-    out = sorted(
-        (item for item in inventory if item["stockTracked"] and item["currentStockQty"] <= 0),
+    alerts = sorted(
+        (item for item in inventory if item["stockTracked"]
+         and (item["currentStockQty"] <= 0 or item.get("lowStock"))),
         key=lambda item: (item["currentStockQty"], item["nameTe"]),
     )
-    shown = out[:3]
+    out = [item for item in alerts if item["currentStockQty"] <= 0]
+    shown = alerts[:3]
     invoice_count = int(summary["invoiceCount"])
     text = (
         f"ఈ రోజు అమ్మకం {_speech_rupees(summary['salesPaise'])} రూపాయలు, "
@@ -29,9 +54,19 @@ def build_daily_briefing(summary: dict, inventory: list[dict]) -> dict:
         f"మొత్తం బాకీ {_speech_rupees(summary['outstandingPaise'])} రూపాయలు. "
     )
     if shown:
-        text += "స్టాక్ అయిపోయినవి: " + ", ".join(item["nameTe"] for item in shown) + "."
-        if len(out) > len(shown):
-            text += f" ఇంకా {len(out) - len(shown)} వస్తువుల స్టాక్ అయిపోయింది."
+        spoken = []
+        for item in shown:
+            suggestion = item.get("suggestedOrderQty")
+            if suggestion is not None and suggestion > 0:
+                unit = UNIT_SPEECH.get(item["unit"], item["unit"])
+                spoken.append(f"{item['nameTe']} {_speech_quantity(suggestion)} {unit} కొనండి")
+            elif item["currentStockQty"] <= 0:
+                spoken.append(f"{item['nameTe']} స్టాక్ అయిపోయింది")
+            else:
+                spoken.append(item["nameTe"])
+        text += "స్టాక్ తగ్గినవి: " + ", ".join(spoken) + "."
+        if len(alerts) > len(shown):
+            text += f" ఇంకా {len(alerts) - len(shown)} వస్తువుల స్టాక్ తగ్గింది."
     else:
         text += "స్టాక్ అయిపోయిన వస్తువులు లేవు."
     return {
@@ -51,8 +86,10 @@ def build_daily_briefing(summary: dict, inventory: list[dict]) -> dict:
                 "unit": item["unit"],
                 "currentStockQty": item["currentStockQty"],
             }
-            for item in shown
+            for item in out[:3]
         ],
+        "stockAlertCount": len(alerts),
+        "stockAlertItems": [stock_alert_details(item) for item in shown],
     }
 
 

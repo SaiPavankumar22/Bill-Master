@@ -33,6 +33,9 @@ def create_item(payload: ItemIn):
     doc["stockTracked"] = payload.stock_qty is not None
     doc["stockQty"] = round_quantity(payload.stock_qty or 0)
     doc["stockCountedAt"] = now_iso() if payload.stock_qty is not None else None
+    for field in ("reorderLevel", "targetStock"):
+        if doc[field] is not None:
+            doc[field] = round_quantity(doc[field])
     return store().add_item(doc)
 
 
@@ -47,6 +50,11 @@ def patch_item(item_id: str, payload: ItemPatch):
         patch["stockTracked"] = payload.stock_qty is not None
         patch["stockQty"] = round_quantity(payload.stock_qty or 0)
         patch["stockCountedAt"] = now_iso() if payload.stock_qty is not None else None
+    for field in ("reorder_level", "target_stock"):
+        if field in payload.model_fields_set:
+            value = getattr(payload, field)
+            key = "reorderLevel" if field == "reorder_level" else "targetStock"
+            patch[key] = round_quantity(value) if value is not None else None
     updated = store().update_item(item_id, patch)
     if not updated:
         raise HTTPException(status_code=404, detail="వస్తువు కనబడలేదు")

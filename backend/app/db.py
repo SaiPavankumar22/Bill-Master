@@ -274,7 +274,7 @@ class FileStore(Store):
         return None
 
     def _patch(self, collection: str, doc_id: str, patch: dict) -> dict | None:
-        clean = {key: value for key, value in patch.items() if value is not None}
+        clean = dict(patch)
         if self._scoped(collection):
             clean["shopId"] = self.shop_id
         with self.lock:
@@ -426,7 +426,7 @@ class MongoStore(Store):
         return self.db[collection].find_one(query, {"_id": 0})
 
     def _patch(self, collection: str, doc_id: str, patch: dict) -> dict | None:
-        clean = {key: value for key, value in patch.items() if value is not None}
+        clean = dict(patch)
         if self._scoped(collection):
             clean["shopId"] = self.shop_id
         if clean:

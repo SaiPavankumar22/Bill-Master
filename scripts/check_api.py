@@ -75,6 +75,28 @@ with tempfile.TemporaryDirectory(prefix="bill-master-check-") as temp_dir:
                    "lines": [{"itemId": "naive-stock", "qty": 1}]}]
     check(billing.inventory_rows([naive_item], naive_sale)[0]["currentStockQty"] == 19,
           "naive stock counts use shop-local time against offset-aware sales")
+    reorder_rows = billing.inventory_rows([
+        {"id": "at-level", "stockTracked": True, "stockQty": 5,
+         "reorderLevel": 5, "targetStock": 9},
+        {"id": "above-level", "stockTracked": True, "stockQty": 6,
+         "reorderLevel": 5, "targetStock": 4},
+        {"id": "untracked-reorder", "stockTracked": False,
+         "reorderLevel": 5, "targetStock": 9},
+        {"id": "negative", "stockTracked": True, "stockQty": 1,
+         "reorderLevel": 2, "targetStock": 5},
+    ], [{"status": "saved", "dateISO": "2026-06-01T12:00:00+05:30",
+         "lines": [{"itemId": "negative", "qty": 3}]}])
+    reorder_by_id = {item["id"]: item for item in reorder_rows}
+    check(reorder_by_id["at-level"]["lowStock"]
+          and reorder_by_id["at-level"]["suggestedOrderQty"] == 4
+          and not reorder_by_id["above-level"]["lowStock"]
+          and reorder_by_id["above-level"]["suggestedOrderQty"] == 0
+          and not reorder_by_id["untracked-reorder"]["lowStock"]
+          and reorder_by_id["untracked-reorder"]["suggestedOrderQty"] is None
+          and reorder_by_id["negative"]["currentStockQty"] == -2
+          and reorder_by_id["negative"]["lowStock"]
+          and reorder_by_id["negative"]["suggestedOrderQty"] == 7,
+          "reorder guidance handles threshold equality, zero suggestions, untracked and negative stock")
     briefing_summary = {
         "dateISO": "2026-11-30", "salesPaise": 12345, "cashPaise": 10000,
         "udharPaise": 2345, "paymentsPaise": 500, "outstandingPaise": 9000, "invoiceCount": 1,
@@ -96,12 +118,28 @@ with tempfile.TemporaryDirectory(prefix="bill-master-check-") as temp_dir:
           and briefing_fixture["outOfStockCount"] == 4
           and [item["itemId"] for item in briefing_fixture["outOfStockItems"]]
           == ["out-0", "out-1", "out-2"]
+          and briefing_fixture["stockAlertCount"] == 4
+          and [item["itemId"] for item in briefing_fixture["stockAlertItems"]]
+          == ["out-0", "out-1", "out-2"]
           and all(name not in briefing_fixture["text"]
                   for name in ("వస్తువు 3", "అందుబాటులో", "ట్రాకింగ్ లేదు"))
           and "12,345" not in briefing_fixture["text"]
           and "123.45 రూపాయలు" in briefing_fixture["text"]
-          and "ఇంకా 1 వస్తువుల స్టాక్ అయిపోయింది" in briefing_fixture["text"],
-          "daily briefing keeps every exact metric and speaks only three out-of-stock items")
+          and "ఇంకా 1 వస్తువుల స్టాక్ తగ్గింది" in briefing_fixture["text"],
+          "daily briefing keeps every exact metric and speaks only three urgent-stock items")
+    reorder_briefing = build_daily_briefing(briefing_summary, [
+        {"id": "low", "nameTe": "తక్కువ చక్కెర", "unit": "packet", "stockTracked": True,
+         "currentStockQty": 2, "lowStock": True, "reorderLevel": 5,
+         "targetStock": 10, "suggestedOrderQty": 8},
+        {"id": "available", "nameTe": "అందుబాటులో", "unit": "packet", "stockTracked": True,
+         "currentStockQty": 20, "lowStock": False, "suggestedOrderQty": 0},
+    ])
+    check(reorder_briefing["outOfStockCount"] == 0
+          and reorder_briefing["stockAlertCount"] == 1
+          and reorder_briefing["stockAlertItems"][0]["suggestedOrderQty"] == 8
+          and "తక్కువ చక్కెర 8 ప్యాకెట్లు కొనండి" in reorder_briefing["text"]
+          and "అందుబాటులో" not in reorder_briefing["text"],
+          "spoken reorder guidance includes only urgent items and their suggested quantity")
     exact_total = 8_000_000_000_000_001
     exact_briefing = build_daily_briefing({**briefing_summary, "salesPaise": exact_total}, [])
     check(exact_briefing["salesPaise"] == exact_total
@@ -159,8 +197,19 @@ with tempfile.TemporaryDirectory(prefix="bill-master-check-") as temp_dir:
     stored_item = store.get_item(created_item["id"])
     visible_items = store.list_items()
     check(created_item["nameTe"] == "పరీక్ష వస్తువు" and "name_te" not in created_item
-          and stored_item == created_item and created_item in visible_items,
-          "POST /api/items persists a trimmed nameTe and leaves the catalog readable")
+          and stored_item == created_item and created_item in visible_items
+          and created_item["reorderLevel"] is None and created_item["targetStock"] is None,
+          "POST /api/items persists a trimmed nameTe with blank reorder fields by default")
+    configured_item = catalog.patch_item(created_item["id"], ItemPatch.model_validate({
+        "reorderLevel": 4.1234, "targetStock": 10,
+    }))
+    check(configured_item["reorderLevel"] == 4.123 and configured_item["targetStock"] == 10,
+          "item patches persist reorder fields at the shared quantity precision")
+    cleared_item = catalog.patch_item(created_item["id"], ItemPatch.model_validate({
+        "reorderLevel": None, "targetStock": None,
+    }))
+    check(cleared_item["reorderLevel"] is None and cleared_item["targetStock"] is None,
+          "explicitly cleared reorder fields stay blank")
     ai_context = _catalog_context(store.list_items(), store.list_customers())
     check("రమేష్" in ai_context and "9848012345" not in ai_context,
           "Nebius parser context includes customer names but excludes phone numbers")
@@ -238,39 +287,51 @@ with tempfile.TemporaryDirectory(prefix="bill-master-check-") as temp_dir:
 
     tracked = catalog.create_item(ItemIn.model_validate({
         "nameTe": "స్టాక్ పరీక్ష", "unit": "packet", "pricePaise": 1000,
-        "taxRate": 0, "stockQty": 10,
+        "taxRate": 0, "stockQty": 10, "reorderLevel": 8, "targetStock": 20,
     }))
     tracked_sale = invoices.create_invoice(InvoiceIn(
         payment_mode="cash", lines=[InvoiceLineIn(item_id=tracked["id"], qty=2.5)],
     ))["invoice"]
     tracked_row = next(item for item in catalog.list_items() if item["id"] == tracked["id"])
     check(tracked_row["stockTracked"] and tracked_row["currentStockQty"] == 7.5
-          and tracked_row["soldQty"] == 2.5,
-          "active sales reduce current stock and accumulate sold quantity")
+          and tracked_row["soldQty"] == 2.5 and tracked_row["lowStock"]
+          and tracked_row["suggestedOrderQty"] == 12.5,
+          "active sales reduce current stock and immediately update reorder guidance")
     trends = reports.sales_analytics(month=today[:7])
     product = next(row for row in trends["products"] if row["itemId"] == tracked["id"])
     check(product["currentStockQty"] == 7.5 and trends["trackedItemCount"] == 1
-          and trends["outOfStockCount"] == 0
+          and trends["outOfStockCount"] == 0 and trends["lowStockCount"] == 1
+          and trends["lowStockItems"][0]["itemId"] == tracked["id"]
+          and trends["lowStockItems"][0]["suggestedOrderQty"] == 12.5
           and trends["inventoryValuePaise"] == 7500
           and trends["previousMonth"] < today[:7],
           "advanced analytics joins stock value, availability and previous-month data")
     daily_briefing = reports.daily_briefing()
     daily_close = reports.daily_summary(date=today)
     check(all(daily_briefing[key] == daily_close[key] for key in daily_metric_keys)
-          and daily_briefing["outOfStockCount"] == 0,
-          "daily briefing route reuses the exact daily-close values")
+          and daily_briefing["outOfStockCount"] == 0
+          and daily_briefing["stockAlertCount"] == 1
+          and "12.5 ప్యాకెట్లు కొనండి" in daily_briefing["text"],
+          "daily briefing route reuses exact daily-close values and current reorder guidance")
     invoices.void_invoice(tracked_sale["id"])
     restored = next(item for item in catalog.list_items() if item["id"] == tracked["id"])
     check(restored["currentStockQty"] == 10 and restored["soldQty"] == 0,
           "voiding a bill restores stock and removes its sold quantity")
+    check(not restored["lowStock"] and restored["suggestedOrderQty"] == 10,
+          "voiding a bill also recalculates the suggested order quantity")
     catalog.patch_item(tracked["id"], ItemPatch.model_validate({"stockQty": 20}))
     recounted = next(item for item in catalog.list_items() if item["id"] == tracked["id"])
     check(recounted["currentStockQty"] == 20 and recounted["stockQty"] == 20,
           "a manual stock recount becomes the new inventory baseline")
+    check(not recounted["lowStock"] and recounted["suggestedOrderQty"] == 0,
+          "a manual stock recount updates the suggested order quantity")
     catalog.patch_item(tracked["id"], ItemPatch.model_validate({"stockQty": None}))
     untracked = next(item for item in catalog.list_items() if item["id"] == tracked["id"])
     check(not untracked["stockTracked"] and untracked["currentStockQty"] is None,
           "stock tracking can be switched off without deleting sales history")
+    check(not untracked["lowStock"] and untracked["suggestedOrderQty"] is None
+          and untracked["stockCountedAt"] is None,
+          "untracked items never produce low-stock guidance")
 
 print("All API flow checks passed")
 

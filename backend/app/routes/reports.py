@@ -9,7 +9,7 @@ from ..db import now_iso
 from ..ledger import local_day, summarize_day, summarize_month
 from ..models import ShopIn
 from ..money import line_gross
-from ..services.analytics import build_daily_briefing, previous_month
+from ..services.analytics import build_daily_briefing, previous_month, stock_alert_details
 from ..services.billing import inventory_rows, store
 
 router = APIRouter(prefix="/api", tags=["reports"])
@@ -70,6 +70,10 @@ def sales_analytics(month: str | None = Query(default=None)):
         product["stockTracked"] = bool(item and item["stockTracked"])
         product["currentStockQty"] = item["currentStockQty"] if item else None
     tracked = [item for item in inventory if item["stockTracked"]]
+    low_stock = sorted(
+        (item for item in tracked if item["lowStock"]),
+        key=lambda item: (item["currentStockQty"], item["nameTe"]),
+    )
     return {
         **result,
         "previousMonth": previous["month"],
@@ -77,6 +81,8 @@ def sales_analytics(month: str | None = Query(default=None)):
         "previousInvoiceCount": previous["invoiceCount"],
         "trackedItemCount": len(tracked),
         "outOfStockCount": sum(1 for item in tracked if item["currentStockQty"] <= 0),
+        "lowStockCount": len(low_stock),
+        "lowStockItems": [stock_alert_details(item) for item in low_stock],
         "inventoryValuePaise": sum(
             line_gross(int(item["pricePaise"]), max(0, item["currentStockQty"])) for item in tracked
         ),

@@ -33,6 +33,10 @@ export interface Item {
   stockCountedAt?: string | null;
   soldQty?: number;
   currentStockQty?: number | null;
+  reorderLevel?: number | null;
+  targetStock?: number | null;
+  lowStock?: boolean;
+  suggestedOrderQty?: number | null;
 }
 
 export interface Customer {
@@ -189,6 +193,17 @@ export interface DailySummary {
   bills: Invoice[];
 }
 
+export interface StockAlert {
+  itemId: string;
+  nameTe: string;
+  unit: Unit;
+  currentStockQty: number;
+  lowStock: boolean;
+  reorderLevel: number | null;
+  targetStock: number | null;
+  suggestedOrderQty: number | null;
+}
+
 export interface DailyBriefing {
   dateISO: string;
   text: string;
@@ -200,6 +215,8 @@ export interface DailyBriefing {
   invoiceCount: number;
   outOfStockCount: number;
   outOfStockItems: { itemId: string; nameTe: string; unit: Unit; currentStockQty: number }[];
+  stockAlertCount: number;
+  stockAlertItems: StockAlert[];
 }
 
 export interface TaxRow {
@@ -258,6 +275,8 @@ export interface SalesAnalytics {
   previousInvoiceCount: number;
   trackedItemCount: number;
   outOfStockCount: number;
+  lowStockCount: number;
+  lowStockItems: StockAlert[];
   inventoryValuePaise: number;
   daily: { date: string; salesPaise: number; invoiceCount: number }[];
   products: { itemId: string; nameTe: string; unit: Unit; quantity: number; salesPaise: number; stockTracked: boolean; currentStockQty: number | null }[];

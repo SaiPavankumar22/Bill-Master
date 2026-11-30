@@ -42,6 +42,8 @@ class ItemIn(ApiModel):
     price_paise: int
     tax_rate: float = 0
     stock_qty: float | None = Field(default=None, ge=0, le=1_000_000)
+    reorder_level: float | None = Field(default=None, ge=0, le=1_000_000)
+    target_stock: float | None = Field(default=None, ge=0, le=1_000_000)
 
 
 class ItemPatch(ApiModel):
@@ -52,6 +54,8 @@ class ItemPatch(ApiModel):
     price_paise: int | None = None
     tax_rate: float | None = None
     stock_qty: float | None = Field(default=None, ge=0, le=1_000_000)
+    reorder_level: float | None = Field(default=None, ge=0, le=1_000_000)
+    target_stock: float | None = Field(default=None, ge=0, le=1_000_000)
 
 
 class CustomerIn(ApiModel):

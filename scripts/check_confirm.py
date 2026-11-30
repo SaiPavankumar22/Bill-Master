@@ -92,7 +92,8 @@ def snapshot(origin: str) -> dict:
         "stock": {
             item["id"]: {
                 key: item.get(key)
-                for key in ("stockQty", "stockCountedAt", "currentStockQty", "soldQty")
+                for key in ("stockQty", "stockCountedAt", "currentStockQty", "soldQty",
+                            "reorderLevel", "targetStock", "lowStock", "suggestedOrderQty")
             }
             for item in bootstrap["items"]
         },
@@ -168,7 +169,9 @@ with tempfile.TemporaryDirectory(prefix="bill-master-confirm-") as temp_dir:
             customer = next(row for row in bootstrap["customers"] if row["name"] == "సూరజ్")
             sugar = next(item for item in bootstrap["items"] if item["nameTe"] == "చక్కెర")
             rice = next(item for item in bootstrap["items"] if item["nameTe"] == "సోనా మసూరి బియ్యం")
-            api_request(origin, f"/api/items/{sugar['id']}", {"stockQty": 10}, method="PATCH")
+            api_request(origin, f"/api/items/{sugar['id']}", {
+                "stockQty": 10, "reorderLevel": 12, "targetStock": 20,
+            }, method="PATCH")
             baseline = snapshot(origin)
 
             # --- parsing must never write -------------------------------------
@@ -206,9 +209,10 @@ with tempfile.TemporaryDirectory(prefix="bill-master-confirm-") as temp_dir:
             )
             after_first = snapshot(origin)
             check(
-                after_first["invoices"] == 1
+                after_first["invoices"] == 1 and after_first["purchases"] == 0
+                and after_first["stock"][sugar["id"]]["suggestedOrderQty"] == 12
                 and after_first["balances"][customer["id"]] == customer["openingBalancePaise"] + first["invoice"]["totalPaise"],
-                "confirmed bill is the first record written and raises the udhar balance",
+                "a confirmed bill updates reorder guidance without creating a purchase",
             )
 
             api_request(
@@ -235,8 +239,10 @@ with tempfile.TemporaryDirectory(prefix="bill-master-confirm-") as temp_dir:
             briefing = api_request(origin, "/api/briefing/daily")
             daily_close = api_request(origin, "/api/summary/daily")
             check(all(briefing[key] == daily_close[key]
-                      for key in ("salesPaise", "cashPaise", "udharPaise", "paymentsPaise", "outstandingPaise", "invoiceCount")),
-                  "daily briefing uses the same daily-close metrics")
+                      for key in ("salesPaise", "cashPaise", "udharPaise", "paymentsPaise", "outstandingPaise", "invoiceCount"))
+                  and briefing["stockAlertCount"] == 1
+                  and briefing["stockAlertItems"][0]["suggestedOrderQty"] == 12,
+                  "daily briefing uses the same daily-close metrics and current reorder guidance")
             check(snapshot(origin) == after_purchase,
                   "parsing and daily briefing generation after saved records still write nothing")
 

@@ -43,7 +43,23 @@ def inventory_rows(items: list[dict], invoices: list[dict]) -> list[dict]:
                 qty for when, qty in item_sales if count_time is None or when >= count_time
             )
             current = round_quantity(float(item.get("stockQty") or 0) - sold_since_count)
-        rows.append({**item, "stockTracked": tracked, "soldQty": sold, "currentStockQty": current})
+        reorder_level = item.get("reorderLevel")
+        target_stock = item.get("targetStock")
+        low_stock = bool(
+            tracked and reorder_level is not None and current <= float(reorder_level)
+        )
+        suggested_order = (
+            round_quantity(max(0.0, float(target_stock) - current))
+            if tracked and target_stock is not None else None
+        )
+        rows.append({
+            **item,
+            "stockTracked": tracked,
+            "soldQty": sold,
+            "currentStockQty": current,
+            "lowStock": low_stock,
+            "suggestedOrderQty": suggested_order,
+        })
     return rows
 
 
