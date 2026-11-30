@@ -35,7 +35,7 @@ INVENTORY_STOP_WORDS = STOP_WORDS | {
 }
 
 
-def _unknown(note: str) -> dict:
+def unknown(note: str) -> dict:
     return {
         "intent": "unknown",
         "customer": None,
@@ -51,7 +51,7 @@ def _unknown(note: str) -> dict:
 def parse_local(transcript: str, items: list[dict], customers: list[dict]) -> dict:
     text = clean_text(transcript)
     if len(text) < 2:
-        return _unknown("empty")
+        return unknown("empty")
 
     tokens = tokenize(text)
 
@@ -63,7 +63,7 @@ def parse_local(transcript: str, items: list[dict], customers: list[dict]) -> di
             "source": "local",
         }
 
-    if STOCK_RE.search(text) or SOLD_QUERY_RE.search(text):
+    if (STOCK_RE.search(text) or SOLD_QUERY_RE.search(text)) and not PURCHASE_RE.search(text):
         quantity = find_quantity(tokens, allow_zero=True)
         sold_query = bool(SOLD_QUERY_RE.search(text))
         recount = bool(STOCK_RE.search(text)) and not sold_query and (
@@ -79,7 +79,7 @@ def parse_local(transcript: str, items: list[dict], customers: list[dict]) -> di
         content = [token for token in remaining if token not in INVENTORY_STOP_WORDS]
         item_name = " ".join(content)
         if not item_name:
-            return _unknown("no-stock-item")
+            return unknown("no-stock-item")
         return {
             "intent": "stock_recount" if recount else "stock_query",
             "stockQuery": None if recount else ("sold" if sold_query else "current"),
@@ -211,7 +211,7 @@ def parse_local(transcript: str, items: list[dict], customers: list[dict]) -> di
         item_scores.append(best_score)
 
     if not parsed_items:
-        return _unknown("no-items")
+        return unknown("no-items")
 
     # Nothing recognisable at all: ask the shopkeeper to repeat instead of guessing.
     if (
@@ -220,7 +220,7 @@ def parse_local(transcript: str, items: list[dict], customers: list[dict]) -> di
         and mode_confidence < 0.6
         and not any(score >= 0.45 for score in item_scores)
     ):
-        return _unknown("garbled")
+        return unknown("garbled")
 
     return {
         "intent": "new_bill",

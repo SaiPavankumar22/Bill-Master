@@ -10,7 +10,7 @@ from ..services import sarvam
 from ..services.billing import inventory_rows, store
 from ..services.nebius import ai_understand
 from ..telugu import find_numbers, tokenize
-from ..understand import parse_local, resolve
+from ..understand import parse_local, resolve, unknown
 
 router = APIRouter(prefix="/api", tags=["speech"])
 
@@ -68,6 +68,14 @@ def understand(payload: UnderstandIn):
     result = ai_understand(transcript, items, customers) if config.AI_ENABLED else None
     if result is None:
         result = parse_local(transcript, items, customers)
+    if result["intent"] == "stock_query" and result.get("stockQuery") not in {"current", "sold", "out_of_stock"}:
+        result = parse_local(transcript, items, customers)
+    if (
+        result["intent"] in {"stock_query", "stock_recount"}
+        and result.get("stockQuery") != "out_of_stock"
+        and len(result.get("items", [])) != 1
+    ):
+        result = unknown("ambiguous-stock-item")
     if result["intent"] in {"stock_query", "stock_recount"}:
         items = inventory_rows(items, current.list_invoices())
     return resolve(result, items, customers, transcript)

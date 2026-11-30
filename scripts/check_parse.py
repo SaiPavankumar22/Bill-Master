@@ -169,6 +169,7 @@ CASES = [
     ("zero physical stock recount", "చక్కెర స్టాక్ సున్నా", test_zero_stock_recount),
     ("physical stock statement", "చక్కెర స్టాక్ 20 కిలోలు ఉంది", test_stock_recount),
     ("recount rejects incompatible units", "చక్కెర స్టాక్ 2 ప్యాకెట్లు ఉంచు", test_recount_unit_mismatch),
+    ("stock purchase stays a purchase", "స్టాక్ 5000 కొన్నాను", test_purchase),
 ]
 
 for case_label, utterance, predicate in CASES:
