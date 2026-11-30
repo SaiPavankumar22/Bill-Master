@@ -28,6 +28,11 @@ export interface Item {
   unit: Unit;
   pricePaise: number;
   taxRate: number;
+  stockTracked?: boolean;
+  stockQty?: number;
+  stockCountedAt?: string | null;
+  soldQty?: number;
+  currentStockQty?: number | null;
 }
 
 export interface Customer {
@@ -99,7 +104,7 @@ export interface Adjustment {
   createdAt: string;
 }
 
-export type Intent = 'new_bill' | 'payment' | 'purchase' | 'sales_query' | 'unknown';
+export type Intent = 'new_bill' | 'payment' | 'purchase' | 'sales_query' | 'stock_query' | 'stock_recount' | 'unknown';
 
 export interface UnderstoodItem {
   name: string;
@@ -122,13 +127,15 @@ export interface Understanding {
   source: 'nebius' | 'local';
   raw?: string;
   note?: string;
+  stockQuery?: 'current' | 'sold' | 'out_of_stock' | null;
   resolution?: {
     customerCandidates: { id: string; name: string; phone: string; score: number }[];
     items: {
       spoken: string; itemId: string | null; nameTe: string | null; nameEn: string | null;
       unit: Unit; spokenUnit: Unit | null; pricePaise: number | null; taxRate: number | null;
-      qty: number | null; score: number; qtyConfidence: number;
-      candidates: { itemId: string; nameTe: string; nameEn: string; unit: Unit; pricePaise: number; taxRate: number; score: number }[];
+      qty: number | null; score: number; qtyConfidence: number; unitMismatch?: boolean;
+      stockTracked?: boolean; soldQty?: number; currentStockQty?: number | null;
+      candidates: { itemId: string; nameTe: string; nameEn: string; unit: Unit; pricePaise: number; taxRate: number; score: number; stockTracked?: boolean; soldQty?: number; currentStockQty?: number | null }[];
     }[];
   };
 }
@@ -141,8 +148,11 @@ export interface Bootstrap {
   overdue?: Record<string, number | null>;
   today: string;
   store: 'mongo' | 'file';
+  storeLabel?: string;
+  warning?: string | null;
   ai: boolean;
   stt: boolean;
+  tts: boolean;
   serverTime: string;
 }
 
@@ -230,8 +240,14 @@ export interface SalesAnalytics {
   walkInSalesPaise: number;
   invoiceCount: number;
   walkInInvoiceCount: number;
+  previousMonth: string;
+  previousSalesPaise: number;
+  previousInvoiceCount: number;
+  trackedItemCount: number;
+  outOfStockCount: number;
+  inventoryValuePaise: number;
   daily: { date: string; salesPaise: number; invoiceCount: number }[];
-  products: { itemId: string; nameTe: string; unit: Unit; quantity: number; salesPaise: number }[];
+  products: { itemId: string; nameTe: string; unit: Unit; quantity: number; salesPaise: number; stockTracked: boolean; currentStockQty: number | null }[];
 }
 
 export interface MonthlyReport {

@@ -2,7 +2,7 @@
  *
  * Run: node --experimental-strip-types scripts/check_review.ts
  *
- * The rule under test: once a bill/payment/purchase review is on screen, only
+ * The rule under test: once a bill/payment/purchase/stock review is on screen, only
  * explicit confirm/edit words may act on it; any other final transcript must
  * never be handed to the parser where it could replace the reviewed draft.
  */
@@ -47,6 +47,11 @@ expect(
   { kind: 'ignore' },
 );
 expect('review open: noise is ignored', routeFinalTranscript('ఎం ఏదో', { reviewOpen: true }), { kind: 'ignore' });
+expect(
+  'stock recount review: a stock query cannot replace the pending recount',
+  routeFinalTranscript('చక్కెర స్టాక్ ఎంత ఉంది', { reviewOpen: true }),
+  { kind: 'ignore' },
+);
 expect('review open: empty transcript is ignored', routeFinalTranscript('   ', { reviewOpen: true }), { kind: 'ignore' });
 
 console.log(`\nAll ${passed} review voice-command checks passed`);

@@ -6,6 +6,11 @@ from datetime import date, timedelta
 from ..ledger import local_day, month_bounds
 
 
+def previous_month(month: str) -> str:
+    year, month_number = (int(part) for part in month.split("-"))
+    return f"{year - (1 if month_number == 1 else 0):04d}-{12 if month_number == 1 else month_number - 1:02d}"
+
+
 def analytics_frame(month: str) -> dict:
     start, end = month_bounds(month)
     first = date.fromisoformat(start)

@@ -70,6 +70,11 @@ check(
 );
 
 const source = readFileSync(new URL('../frontend/src/main.tsx', import.meta.url), 'utf8');
+check('spoken replies use Sarvam, never browser speech synthesis', !source.includes('speechSynthesis'));
+check('the mic uses click-to-toggle without press/release handlers',
+  source.includes('onClick={toggleMic}') && !source.includes('onPointerDown={e=>{e.preventDefault();startMic()}}'));
+check('Settings includes a persistent voice switch and Sarvam availability',
+  source.includes('role="switch"') && source.includes('bm-voice-enabled') && source.includes('boot?.tts'));
 const start = source.indexOf('const sendAudio=');
 const end = source.indexOf('const recordForServer=', start);
 check('the upload handler is present and readable', start >= 0 && end > start);

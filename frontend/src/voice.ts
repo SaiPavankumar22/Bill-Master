@@ -24,7 +24,7 @@ function cleanFinalTranscript(text: string): string {
 }
 
 export interface RouteOptions {
-  /** True when a parsed review card is open for this bill/payment/purchase. */
+  /** True when a parsed review card is open for this bill/payment/purchase/stock recount. */
   reviewOpen: boolean;
   /** True after the shopkeeper said "మార్చు" and is now dictating the change. */
   editPending?: boolean;

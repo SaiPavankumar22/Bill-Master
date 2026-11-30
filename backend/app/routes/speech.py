@@ -1,13 +1,13 @@
 """HTTP routes: speech-to-text and utterance understanding."""
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 from .. import config
-from ..models import NumbersIn, UnderstandIn
+from ..models import NumbersIn, SpeakIn, UnderstandIn
 from ..services import sarvam
-from ..services.billing import store
+from ..services.billing import inventory_rows, store
 from ..services.nebius import ai_understand
 from ..telugu import find_numbers, tokenize
 from ..understand import parse_local, resolve
@@ -42,6 +42,20 @@ async def transcribe(request: Request):
     return result
 
 
+@router.post("/speak")
+async def speak(payload: SpeakIn):
+    """Return a Sarvam Bulbul WAV reply; never expose the subscription key."""
+    text = payload.text.strip()
+    if not text or len(text) > 2500:
+        raise HTTPException(status_code=422, detail="వాయిస్ వచనం 1 నుంచి 2500 అక్షరాల్లో ఉండాలి")
+    if not config.TTS_ENABLED:
+        raise HTTPException(status_code=503, detail="Sarvam వాయిస్ సమాధానాలు సెటప్ చేయలేదు")
+    audio = await run_in_threadpool(sarvam.synthesize, text)
+    if audio is None:
+        raise HTTPException(status_code=502, detail="వాయిస్ సమాధానం ప్లే చేయలేకపోయాం")
+    return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
 @router.post("/understand")
 def understand(payload: UnderstandIn):
     transcript = payload.transcript.strip()
@@ -54,6 +68,8 @@ def understand(payload: UnderstandIn):
     result = ai_understand(transcript, items, customers) if config.AI_ENABLED else None
     if result is None:
         result = parse_local(transcript, items, customers)
+    if result["intent"] in {"stock_query", "stock_recount"}:
+        items = inventory_rows(items, current.list_invoices())
     return resolve(result, items, customers, transcript)
 
 

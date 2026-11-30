@@ -1,11 +1,12 @@
-"""Sarvam Saaras v4 speech-to-text (Telugu, REST clips up to 30 seconds).
+"""Sarvam speech-to-text and text-to-speech, proxied by our API.
 
-The audio never reaches the browser's speech engine: the client posts the
-recording to our own API, this module forwards it to Sarvam, and only the
-transcript comes back. Reuses the same confirm-gated review flow as typed input.
+The client posts recordings to our own API for Saaras transcription. Spoken
+replies are synthesized by Bulbul and returned as WAV audio. The Sarvam key
+never reaches the browser. Both flows reuse the confirm-gated billing review.
 """
 from __future__ import annotations
 
+import base64
 import json
 import logging
 
@@ -84,3 +85,37 @@ def transcribe(audio: bytes, content_type: str, keyterms: list[str] | None = Non
         "provider": "sarvam",
         "model": config.SARVAM_STT_MODEL,
     }
+
+
+def synthesize(text: str) -> bytes | None:
+    """Return Bulbul WAV audio, or None when unavailable or rejected."""
+    text = text.strip()
+    if not config.SARVAM_API_KEY or not text or len(text) > 2500:
+        return None
+    try:
+        with httpx.Client(timeout=httpx.Timeout(30.0, connect=8.0)) as client:
+            response = client.post(
+                f"{config.SARVAM_BASE_URL}/text-to-speech",
+                headers={"api-subscription-key": config.SARVAM_API_KEY},
+                json={
+                    "text": text,
+                    "language_code": config.SARVAM_TTS_LANGUAGE,
+                    "speaker": config.SARVAM_TTS_SPEAKER,
+                    "model": config.SARVAM_TTS_MODEL,
+                    "enable_preprocessing": True,
+                    "output_audio_codec": "wav",
+                },
+            )
+        if response.status_code >= 400:
+            log.warning("Sarvam text-to-speech failed with HTTP %s", response.status_code)
+            return None
+        payload = response.json()
+        audios = payload.get("audios") if isinstance(payload, dict) else None
+        encoded = audios[0] if isinstance(audios, list) and audios else None
+        if not isinstance(encoded, str) or not encoded:
+            return None
+        audio = base64.b64decode(encoded, validate=True)
+        return audio or None
+    except (httpx.HTTPError, ValueError) as exc:
+        log.warning("Sarvam text-to-speech request failed: %s", exc.__class__.__name__)
+        return None

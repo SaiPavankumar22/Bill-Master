@@ -1,4 +1,4 @@
-"""HTTP routes: health/bootstrap."""
+"""HTTP routes: the public health probe and the authenticated bootstrap."""
 from __future__ import annotations
 
 from fastapi import APIRouter
@@ -6,28 +6,26 @@ from fastapi import APIRouter
 from .. import config, db
 from ..db import now_iso
 from ..ledger import balances_for, local_day, overdue_days
-from ..services.billing import store
+from ..services.billing import inventory_rows, store
 
 router = APIRouter(prefix="/api", tags=["health"])
+data_router = APIRouter(prefix="/api", tags=["health"])
 
 
 @router.get("/health")
 def health():
-    current = store()
+    """Public and deliberately thin: no shop data and no storage diagnostics."""
     return {
         "ok": True,
-        "store": current.kind,
-        "storeLabel": current.label,
+        "store": store().kind,
         "ai": config.AI_ENABLED,
-        "model": config.NEBIUS_MODEL if config.AI_ENABLED else None,
         "stt": config.STT_ENABLED,
-        "sttModel": config.SARVAM_STT_MODEL if config.STT_ENABLED else None,
-        "warning": db.store_warning,
+        "tts": config.TTS_ENABLED,
         "time": now_iso(),
     }
 
 
-@router.get("/bootstrap")
+@data_router.get("/bootstrap")
 def bootstrap():
     current = store()
     customers = current.list_customers()
@@ -42,13 +40,16 @@ def bootstrap():
     }
     return {
         "shop": current.get_shop(),
-        "items": current.list_items(),
+        "items": inventory_rows(current.list_items(), invoices),
         "customers": customers,
         "balances": balances,
         "overdue": overdue,
         "today": today,
         "store": current.kind,
+        "storeLabel": current.label,
+        "warning": db.store_warning,
         "ai": config.AI_ENABLED,
         "stt": config.STT_ENABLED,
+        "tts": config.TTS_ENABLED,
         "serverTime": now_iso(),
     }

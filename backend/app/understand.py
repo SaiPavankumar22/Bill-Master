@@ -20,6 +20,19 @@ QUERY_RE = re.compile(r"(ఎంత అమ్మకం|అమ్మకం ఎం�
 UDHAR_RE = re.compile(r"(బాకీ|ఉధార్|ఉధారు|అప్పు|udhar|baaki|baki|ఖాతా)")
 CASH_RE = re.compile(r"(నగదు|క్యాష్|cash|నగదుగా|క్యాష్‌లో)")
 SEGMENT_SPLIT = re.compile(r"[,;\n।]|\s(?:మరియు|ఇంకా|తర్వాత|and|plus)\s")
+STOCK_RE = re.compile(r"(స్టాక్|స్టాకు|నిల్వ|ఇన్వెంటరీ|stock|inventory)", re.IGNORECASE)
+SOLD_QUERY_RE = re.compile(r"(ఎంత అమ్మాను|ఎన్ని అమ్మాను|ఎన్ని అమ్మాయి|అమ్ముడయ్యాయి|అమ్మినవి|sold)", re.IGNORECASE)
+LOW_STOCK_RE = re.compile(r"(తక్కువ స్టాక్|స్టాక్ తక్కువ|స్టాక్ అయిపోయినవి|స్టాక్ లేనివి|స్టాక్ లేని వస్తువులు|out of stock|out-of-stock|low stock)", re.IGNORECASE)
+RECOUNT_ACTION_RE = re.compile(r"(ఉంచు|ఉంచండి|అప్డేట్|మార్చు|మార్చండి|సరిచేయి|లెక్కపెట్టు|లెక్క|recount|update|set)", re.IGNORECASE)
+STOCK_QUESTION_RE = re.compile(r"(ఎంత|ఎన్ని|ఏది|ఏవి|చెప్పు|చెప్పండి|చూపించు|how much|how many|what|show)", re.IGNORECASE)
+INVENTORY_STOP_WORDS = STOP_WORDS | {
+    "స్టాక్", "స్టాకు", "నిల్వ", "ఇన్వెంటరీ", "stock", "inventory", "ఎంత", "ఎన్ని",
+    "ఏది", "ఏవి", "ఉంది", "ఉన్నాయి", "ఉంచు", "ఉంచండి", "అప్డేట్", "మార్చు",
+    "మార్చండి", "సరిచేయి", "లెక్కపెట్టు", "లెక్క", "చెప్పు", "చెప్పండి", "చూపించు",
+    "ప్రస్తుత", "మొత్తం", "అమ్మాను", "అమ్మాయి", "అమ్ముడయ్యాయి", "అమ్మినవి", "అమ్మకాలు",
+    "వస్తువు", "వస్తువులు", "వస్తువుల", "how", "much", "many", "what", "show", "current",
+    "sold", "recount", "update", "set", "is", "are", "the", "of", "in", "physical", "count",
+}
 
 
 def _unknown(note: str) -> dict:
@@ -41,6 +54,49 @@ def parse_local(transcript: str, items: list[dict], customers: list[dict]) -> di
         return _unknown("empty")
 
     tokens = tokenize(text)
+
+    if LOW_STOCK_RE.search(text):
+        return {
+            "intent": "stock_query", "stockQuery": "out_of_stock", "customer": None, "items": [],
+            "payment_mode": None, "amount": None,
+            "confidence": {"customer": 0.0, "items": 0.9, "payment_mode": 0.0, "qty": 0.0},
+            "source": "local",
+        }
+
+    if STOCK_RE.search(text) or SOLD_QUERY_RE.search(text):
+        quantity = find_quantity(tokens, allow_zero=True)
+        sold_query = bool(SOLD_QUERY_RE.search(text))
+        recount = bool(STOCK_RE.search(text)) and not sold_query and (
+            bool(RECOUNT_ACTION_RE.search(text))
+            or (quantity is not None and not STOCK_QUESTION_RE.search(text))
+        )
+        if not recount:
+            quantity = None
+        remaining = [
+            token for index, token in enumerate(tokens)
+            if quantity is None or index < quantity["start"] or index >= quantity["end"]
+        ]
+        content = [token for token in remaining if token not in INVENTORY_STOP_WORDS]
+        item_name = " ".join(content)
+        if not item_name:
+            return _unknown("no-stock-item")
+        return {
+            "intent": "stock_recount" if recount else "stock_query",
+            "stockQuery": None if recount else ("sold" if sold_query else "current"),
+            "customer": None,
+            "items": [{
+                "name": item_name,
+                "qty": quantity["value"] if quantity else None,
+                "unit": quantity["unit"] if quantity else None,
+                "qtyConfidence": ((0.9 if quantity["worded"] else 1.0) if quantity else 0.0),
+            }],
+            "payment_mode": None, "amount": None,
+            "confidence": {
+                "customer": 0.0, "items": 0.9, "payment_mode": 0.0,
+                "qty": (0.9 if quantity else 0.0) if recount else 0.0,
+            },
+            "source": "local",
+        }
 
     if QUERY_RE.search(text) and not PAYMENT_RE.search(text) and not PURCHASE_RE.search(text):
         return {
@@ -215,6 +271,9 @@ def resolve(understanding: dict, items: list[dict], customers: list[dict], trans
                 "unit": item["unit"],
                 "pricePaise": item["pricePaise"],
                 "taxRate": item["taxRate"],
+                "stockTracked": bool(item.get("stockTracked")),
+                "soldQty": item.get("soldQty"),
+                "currentStockQty": item.get("currentStockQty"),
                 "score": round(score, 3),
             }
             for item, score in ranked[:3]
@@ -226,10 +285,15 @@ def resolve(understanding: dict, items: list[dict], customers: list[dict], trans
         if matched:
             target_unit = matched["unit"]
             final_qty = qty
+            unit_mismatch = False
             if qty is not None and spoken_unit and spoken_unit != target_unit:
                 converted = convert_qty(float(qty), spoken_unit, target_unit)
                 if converted is not None:
                     final_qty = converted
+                elif understanding["intent"] == "stock_recount":
+                    final_qty = None
+                    qty_confidence = 0.0
+                    unit_mismatch = True
             resolved_items.append(
                 {
                     "spoken": spoken,
@@ -243,6 +307,10 @@ def resolve(understanding: dict, items: list[dict], customers: list[dict], trans
                     "qty": final_qty,
                     "score": round(best_score, 3),
                     "qtyConfidence": qty_confidence,
+                    "unitMismatch": unit_mismatch,
+                    "stockTracked": bool(matched.get("stockTracked")),
+                    "soldQty": matched.get("soldQty"),
+                    "currentStockQty": matched.get("currentStockQty"),
                     "candidates": candidates,
                 }
             )

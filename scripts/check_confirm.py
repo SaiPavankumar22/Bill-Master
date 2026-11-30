@@ -33,12 +33,34 @@ def check(condition: bool, message: str) -> None:
     print(f"ok    {message}")
 
 
+OWNER_PASSWORD = "check-password"
+COOKIE: str | None = None
+
+
+def sign_in(origin: str) -> None:
+    global COOKIE
+    body = json.dumps({"password": OWNER_PASSWORD}).encode("utf-8")
+    request = Request(
+        origin + "/api/auth/login",
+        data=body,
+        headers={"Content-Type": "application/json", "Origin": origin},
+        method="POST",
+    )
+    with urlopen(request, timeout=10) as response:
+        COOKIE = response.headers["Set-Cookie"].split(";", 1)[0]
+
+
 def api_request(origin: str, path: str, payload: dict | None = None, method: str | None = None, timeout: float = 8):
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
+    headers = {"Origin": origin}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    if COOKIE:
+        headers["Cookie"] = COOKIE
     request = Request(
         origin + path,
         data=data,
-        headers={"Content-Type": "application/json"} if data is not None else {},
+        headers=headers,
         method=method or ("POST" if data is not None else "GET"),
     )
     with urlopen(request, timeout=timeout) as response:
@@ -47,7 +69,11 @@ def api_request(origin: str, path: str, payload: dict | None = None, method: str
 
 def api_call(origin: str, path: str, *, data: bytes | None = None, content_type: str | None = None, timeout: float = 8):
     """Request that keeps the HTTP status, for endpoints that refuse by design."""
-    headers = {"Content-Type": content_type} if content_type else ({"Content-Type": "application/json"} if data is not None else {})
+    headers = {"Origin": origin}
+    if content_type or data is not None:
+        headers["Content-Type"] = content_type or "application/json"
+    if COOKIE:
+        headers["Cookie"] = COOKIE
     request = Request(origin + path, data=data, headers=headers, method="POST" if data is not None else "GET")
     try:
         with urlopen(request, timeout=timeout) as response:
@@ -63,6 +89,13 @@ def snapshot(origin: str) -> dict:
         "payments": len(api_request(origin, "/api/payments")),
         "purchases": len(api_request(origin, "/api/purchases")),
         "balances": bootstrap["balances"],
+        "stock": {
+            item["id"]: {
+                key: item.get(key)
+                for key in ("stockQty", "stockCountedAt", "currentStockQty", "soldQty")
+            }
+            for item in bootstrap["items"]
+        },
     }
 
 
@@ -78,6 +111,7 @@ with tempfile.TemporaryDirectory(prefix="bill-master-confirm-") as temp_dir:
     env.update(
         {
             "BILL_MASTER_STORE_FILE": str(store_file),
+            "BM_OWNER_PASSWORD": OWNER_PASSWORD,
             "MONGODB_URI": "",
             "NEBIUS_API_KEY": "",
             "SARVAM_API_KEY": "",
@@ -109,6 +143,7 @@ with tempfile.TemporaryDirectory(prefix="bill-master-confirm-") as temp_dir:
             else:
                 raise RuntimeError("FastAPI did not become healthy within 90 seconds.")
 
+            sign_in(origin)
             baseline = snapshot(origin)
             check(
                 baseline["invoices"] == 0 and baseline["payments"] == 0 and baseline["purchases"] == 0,
@@ -122,27 +157,41 @@ with tempfile.TemporaryDirectory(prefix="bill-master-confirm-") as temp_dir:
             )
             check(status == 503 and snapshot(origin) == baseline,
                   "unconfigured speech-to-text refuses without writing anything")
+            status, _ = api_call(
+                origin, "/api/speak",
+                data=json.dumps({"text": "బిల్లు సేవ్ అయింది"}, ensure_ascii=False).encode("utf-8"),
+            )
+            check(status == 503 and snapshot(origin) == baseline,
+                  "unconfigured Sarvam speech output refuses without writing anything")
 
             bootstrap = api_request(origin, "/api/bootstrap")
             customer = next(row for row in bootstrap["customers"] if row["name"] == "సూరజ్")
             sugar = next(item for item in bootstrap["items"] if item["nameTe"] == "చక్కెర")
             rice = next(item for item in bootstrap["items"] if item["nameTe"] == "సోనా మసూరి బియ్యం")
+            api_request(origin, f"/api/items/{sugar['id']}", {"stockQty": 10}, method="PATCH")
+            baseline = snapshot(origin)
 
             # --- parsing must never write -------------------------------------
             for utterance, intent in [
                 ("రమేష్ గారికి రెండు కిలోల చక్కెర, ఒక ఆయిల్ ప్యాకెట్ బాకీలో వేయండి", "new_bill"),
                 ("రమేష్ గారు 200 ఇచ్చారు", "payment"),
                 ("ఈ రోజు 5000 సరుకు కొన్నాను", "purchase"),
+                ("చక్కెర స్టాక్ ఎంత ఉంది?", "stock_query"),
+                ("స్టాక్ అయిపోయినవి ఏవి?", "stock_query"),
+                ("చక్కెర స్టాక్ సున్నా", "stock_recount"),
             ]:
                 parsed = api_request(origin, "/api/understand", {"transcript": utterance})
                 check(parsed["intent"] == intent, f"{intent} parses without writing")
 
-            check(snapshot(origin) == baseline, "parsing bill, payment, and purchase writes nothing")
+            check(snapshot(origin) == baseline,
+                  "parsing bills, records, stock queries and recount reviews writes nothing")
 
             # A review the shopkeeper abandons: repeated parsing, no confirm.
             api_request(origin, "/api/understand", {"transcript": "సూరజ్‌కి 500 గ్రాముల పప్పు నగదు"})
             api_request(origin, "/api/understand", {"transcript": "సూరజ్‌కి 500 గ్రాముల పప్పు నగదు"})
-            check(snapshot(origin) == baseline, "an abandoned review leaves balances and records untouched")
+            api_request(origin, "/api/understand", {"transcript": "చక్కెర స్టాక్ 25 ఉంచు"})
+            check(snapshot(origin) == baseline,
+                  "abandoned bill and physical-stock reviews leave records and stock baselines untouched")
 
             # --- explicit confirm writes exactly one record -------------------
             first = api_request(
@@ -180,6 +229,9 @@ with tempfile.TemporaryDirectory(prefix="bill-master-confirm-") as temp_dir:
 
             # Parsing again after real records must still be side-effect free.
             api_request(origin, "/api/understand", {"transcript": "రమేష్ గారికి ఒక కిలో చక్కెర బాకీలో"})
+            sold_query = api_request(origin, "/api/understand", {"transcript": "చక్కెర ఎన్ని అమ్మాయి?"})
+            check(sold_query["resolution"]["items"][0]["soldQty"] == 2,
+                  "read-only sold query derives the active-invoice quantity")
             check(snapshot(origin) == after_purchase, "parsing after saved records still writes nothing")
 
             # --- undo uses the archive, so yesterday's bill is reachable ------

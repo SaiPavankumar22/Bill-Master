@@ -5,7 +5,8 @@ volume, so every write lands in its own JSON store and vanishes on stop):
 
     docker build -t bill-master .
     docker run --rm -d --name bill-master-smoke -p 8001:8000 \
-        -e MONGODB_URI= -e NEBIUS_API_KEY= -e SARVAM_API_KEY= -e SEED_DEMO_HISTORY=0 bill-master
+        -e MONGODB_URI= -e NEBIUS_API_KEY= -e SARVAM_API_KEY= -e SEED_DEMO_HISTORY=0 \
+        -e BM_OWNER_PASSWORD=check-password bill-master
     python scripts/check_docker.py
     docker stop bill-master-smoke
 
@@ -26,12 +27,21 @@ REAL = os.environ.get("REAL_ORIGIN", "http://127.0.0.1:8000")
 passed = 0
 
 
+OWNER_PASSWORD = os.environ.get("BM_OWNER_PASSWORD", "check-password")
+COOKIE: str | None = None
+
+
 def api(origin: str, path: str, payload: dict | None = None, method: str | None = None):
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
+    headers = {"Origin": origin}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    if COOKIE:
+        headers["Cookie"] = COOKIE
     request = Request(
         origin + path,
         data=data,
-        headers={"Content-Type": "application/json"} if data else {},
+        headers=headers,
         method=method or ("POST" if data is not None else "GET"),
     )
     with urlopen(request, timeout=30) as response:
@@ -43,6 +53,19 @@ def check(condition: bool, message: str) -> None:
     assert condition, message
     passed += 1
     print(f"ok    {message}")
+
+
+def sign_in(origin: str) -> None:
+    global COOKIE
+    body = json.dumps({"password": OWNER_PASSWORD}).encode("utf-8")
+    request = Request(
+        origin + "/api/auth/login",
+        data=body,
+        headers={"Content-Type": "application/json", "Origin": origin},
+        method="POST",
+    )
+    with urlopen(request, timeout=10) as response:
+        COOKIE = response.headers["Set-Cookie"].split(";", 1)[0]
 
 
 def daily_or_none(origin: str):
@@ -62,6 +85,7 @@ check(
 html = urlopen(SMOKE + "/", timeout=20).read().decode("utf-8")
 check('data-theme="dark"' in html and "/assets/" in html, "production HTML ships the dark theme")
 
+sign_in(SMOKE)
 boot = api(SMOKE, "/api/bootstrap")
 check(len(boot["items"]) == 15 and len(boot["customers"]) == 4, "isolated catalog seeded")
 

@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from app import db  # noqa: E402
 from app.ledger import local_day, local_month, overdue_days  # noqa: E402
-from app.models import InvoiceIn, InvoiceLineIn, NumbersIn, PaymentIn, PurchaseIn  # noqa: E402
+from app.models import InvoiceIn, InvoiceLineIn, ItemIn, ItemPatch, NumbersIn, PaymentIn, PurchaseIn  # noqa: E402
 from app.money import included_tax, line_gross, round_quantity, to_paise  # noqa: E402
 from app.routes import catalog, invoices, records, reports, speech  # noqa: E402
 from app.services import billing  # noqa: E402
@@ -45,6 +45,35 @@ with tempfile.TemporaryDirectory(prefix="bill-master-check-") as temp_dir:
           "rupee, line, and included-tax rounding use half-up paise")
     check(round_quantity(1.2345) == 1.235,
           "fractional quantities use consistent half-up precision")
+    offset_item = {
+        "id": "offset-stock", "stockTracked": True, "stockQty": 20,
+        "stockCountedAt": "2026-06-01T12:00:00+05:30",
+    }
+    offset_invoices = [
+        {"dateISO": "2026-06-01T01:29:00-05:00", "status": "saved",
+         "lines": [{"itemId": "offset-stock", "qty": 2}]},
+        {"dateISO": "2026-06-01T06:30:00Z", "status": "saved",
+         "lines": [{"itemId": "offset-stock", "qty": 3}]},
+        {"dateISO": "2026-06-01T01:31:00-05:00", "status": "saved",
+         "lines": [{"itemId": "offset-stock", "qty": 4}]},
+    ]
+    offset_row = billing.inventory_rows([offset_item], offset_invoices)[0]
+    check(offset_row["soldQty"] == 9 and offset_row["currentStockQty"] == 13,
+          "stock counts compare equivalent and later instants across timestamp offsets")
+    earlier_item = {
+        "id": "earlier-stock", "stockTracked": True, "stockQty": 20,
+        "stockCountedAt": "2026-06-01T01:00:00-05:00",
+    }
+    earlier_sale = [{"dateISO": "2026-06-01T10:59:00+05:30", "status": "saved",
+                     "lines": [{"itemId": "earlier-stock", "qty": 2}]}]
+    earlier_row = billing.inventory_rows([earlier_item], earlier_sale)[0]
+    check(earlier_row["soldQty"] == 2 and earlier_row["currentStockQty"] == 20,
+          "sales before a stock count stay excluded across timestamp offsets")
+    naive_item = {**offset_item, "id": "naive-stock", "stockCountedAt": "2026-06-01T12:00:00"}
+    naive_sale = [{"dateISO": "2026-06-01T06:31:00Z", "status": "saved",
+                   "lines": [{"itemId": "naive-stock", "qty": 1}]}]
+    check(billing.inventory_rows([naive_item], naive_sale)[0]["currentStockQty"] == 19,
+          "naive stock counts use shop-local time against offset-aware sales")
     check(speech.extract_numbers(NumbersIn(transcript="ఐదు వందలు"))["numbers"] == [500],
           "spoken Telugu price is extracted")
     check(speech.extract_numbers(NumbersIn(transcript="five hundred rupees"))["numbers"] == [500],
@@ -84,6 +113,14 @@ with tempfile.TemporaryDirectory(prefix="bill-master-check-") as temp_dir:
 
     check(len(store.list_items()) == 15 and len(store.list_customers()) == 4,
           "bootstrap seed has 15 items and 4 customers")
+    created_item = catalog.create_item(ItemIn.model_validate({
+        "nameTe": "  పరీక్ష వస్తువు  ", "unit": "packet", "pricePaise": 1250, "taxRate": 5,
+    }))
+    stored_item = store.get_item(created_item["id"])
+    visible_items = store.list_items()
+    check(created_item["nameTe"] == "పరీక్ష వస్తువు" and "name_te" not in created_item
+          and stored_item == created_item and created_item in visible_items,
+          "POST /api/items persists a trimmed nameTe and leaves the catalog readable")
     ai_context = _catalog_context(store.list_items(), store.list_customers())
     check("రమేష్" in ai_context and "9848012345" not in ai_context,
           "Nebius parser context includes customer names but excludes phone numbers")
@@ -158,6 +195,37 @@ with tempfile.TemporaryDirectory(prefix="bill-master-check-") as temp_dir:
           and any(record["invoiceNumber"] == cash_bill["number"] and record["deltaPaise"] == 0
                   for record in corrected_month["adjustmentRecords"]),
           "monthly report exposes cash and udhar correction records")
+
+    tracked = catalog.create_item(ItemIn.model_validate({
+        "nameTe": "స్టాక్ పరీక్ష", "unit": "packet", "pricePaise": 1000,
+        "taxRate": 0, "stockQty": 10,
+    }))
+    tracked_sale = invoices.create_invoice(InvoiceIn(
+        payment_mode="cash", lines=[InvoiceLineIn(item_id=tracked["id"], qty=2.5)],
+    ))["invoice"]
+    tracked_row = next(item for item in catalog.list_items() if item["id"] == tracked["id"])
+    check(tracked_row["stockTracked"] and tracked_row["currentStockQty"] == 7.5
+          and tracked_row["soldQty"] == 2.5,
+          "active sales reduce current stock and accumulate sold quantity")
+    trends = reports.sales_analytics(month=today[:7])
+    product = next(row for row in trends["products"] if row["itemId"] == tracked["id"])
+    check(product["currentStockQty"] == 7.5 and trends["trackedItemCount"] == 1
+          and trends["outOfStockCount"] == 0
+          and trends["inventoryValuePaise"] == 7500
+          and trends["previousMonth"] < today[:7],
+          "advanced analytics joins stock value, availability and previous-month data")
+    invoices.void_invoice(tracked_sale["id"])
+    restored = next(item for item in catalog.list_items() if item["id"] == tracked["id"])
+    check(restored["currentStockQty"] == 10 and restored["soldQty"] == 0,
+          "voiding a bill restores stock and removes its sold quantity")
+    catalog.patch_item(tracked["id"], ItemPatch.model_validate({"stockQty": 20}))
+    recounted = next(item for item in catalog.list_items() if item["id"] == tracked["id"])
+    check(recounted["currentStockQty"] == 20 and recounted["stockQty"] == 20,
+          "a manual stock recount becomes the new inventory baseline")
+    catalog.patch_item(tracked["id"], ItemPatch.model_validate({"stockQty": None}))
+    untracked = next(item for item in catalog.list_items() if item["id"] == tracked["id"])
+    check(not untracked["stockTracked"] and untracked["currentStockQty"] is None,
+          "stock tracking can be switched off without deleting sales history")
 
 print("All API flow checks passed")
 

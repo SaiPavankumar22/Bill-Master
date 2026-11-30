@@ -30,6 +30,10 @@ class NumbersIn(ApiModel):
     transcript: str
 
 
+class SpeakIn(ApiModel):
+    text: str
+
+
 class ItemIn(ApiModel):
     name_te: str
     name_en: str = ""
@@ -37,6 +41,7 @@ class ItemIn(ApiModel):
     unit: Unit
     price_paise: int
     tax_rate: float = 0
+    stock_qty: float | None = Field(default=None, ge=0, le=1_000_000)
 
 
 class ItemPatch(ApiModel):
@@ -46,6 +51,7 @@ class ItemPatch(ApiModel):
     unit: Unit | None = None
     price_paise: int | None = None
     tax_rate: float | None = None
+    stock_qty: float | None = Field(default=None, ge=0, le=1_000_000)
 
 
 class CustomerIn(ApiModel):

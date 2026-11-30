@@ -8,7 +8,8 @@ from fastapi import APIRouter, HTTPException
 from ..db import new_id, now_iso
 from ..ledger import build_customer_ledger, balances_for, local_day, overdue_days
 from ..models import TAX_RATES, UNITS, CustomerIn, CustomerPatch, ItemIn, ItemPatch
-from ..services.billing import store
+from ..money import round_quantity
+from ..services.billing import inventory_rows, store
 
 router = APIRouter(prefix="/api", tags=["catalog"])
 
@@ -27,8 +28,11 @@ def create_item(payload: ItemIn):
     if payload.tax_rate not in TAX_RATES:
         raise HTTPException(status_code=422, detail="పన్ను రేటు తప్పు")
     doc = {"id": new_id(), **payload.model_dump(by_alias=True)}
-    doc["name_te"] = (doc.pop("nameTe") or "").strip()
+    doc["nameTe"] = payload.name_te.strip()
     doc["aliases"] = [alias for alias in doc.get("aliases", []) if alias]
+    doc["stockTracked"] = payload.stock_qty is not None
+    doc["stockQty"] = round_quantity(payload.stock_qty or 0)
+    doc["stockCountedAt"] = now_iso() if payload.stock_qty is not None else None
     return store().add_item(doc)
 
 
@@ -39,6 +43,10 @@ def patch_item(item_id: str, payload: ItemPatch):
         raise HTTPException(status_code=422, detail="యూనిట్ తప్పు")
     if "taxRate" in patch and patch["taxRate"] not in TAX_RATES:
         raise HTTPException(status_code=422, detail="పన్ను రేటు తప్పు")
+    if "stock_qty" in payload.model_fields_set:
+        patch["stockTracked"] = payload.stock_qty is not None
+        patch["stockQty"] = round_quantity(payload.stock_qty or 0)
+        patch["stockCountedAt"] = now_iso() if payload.stock_qty is not None else None
     updated = store().update_item(item_id, patch)
     if not updated:
         raise HTTPException(status_code=404, detail="వస్తువు కనబడలేదు")
@@ -47,7 +55,8 @@ def patch_item(item_id: str, payload: ItemPatch):
 
 @router.get("/items")
 def list_items():
-    return store().list_items()
+    current = store()
+    return inventory_rows(current.list_items(), current.list_invoices())
 
 
 # --- customers -----------------------------------------------------------

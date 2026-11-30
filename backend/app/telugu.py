@@ -162,13 +162,13 @@ def _number_from_words(tokens: list[str], start: int) -> tuple[float, int, bool]
     return total + current, i, True
 
 
-def find_quantity(tokens: list[str]) -> dict | None:
+def find_quantity(tokens: list[str], *, allow_zero: bool = False) -> dict | None:
     for index, _token in enumerate(tokens):
         parsed = _number_from_words(tokens, index)
         if not parsed:
             continue
         value, end, worded = parsed
-        if value <= 0:
+        if value < 0 or (value == 0 and not allow_zero):
             continue
         unit = None
         if end < len(tokens):

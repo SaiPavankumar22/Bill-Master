@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import copy
 import json
+import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 import logging
 import os
 import threading
@@ -24,6 +27,27 @@ from .seed import (
 
 log = logging.getLogger("billmaster.db")
 
+# The original CLI owner keeps this stable id; browser signups receive UUIDs.
+OWNER_ID = "owner"
+# Business collections are tagged with the account's shop id. Shop profile,
+# user, and counter documents use their own ids and stay globally addressable.
+SHOP_SCOPED = frozenset({"items", "customers", "invoices", "payments", "purchases", "adjustments"})
+_shop_context: ContextVar[str | None] = ContextVar("bill_master_shop_id", default=None)
+
+
+@contextmanager
+def shop_scope(shop_id: str):
+    """Bind storage calls to one account's shop for the current request/task."""
+    token = _shop_context.set(shop_id)
+    try:
+        yield
+    finally:
+        _shop_context.reset(token)
+
+
+class ShopMigrationRequired(RuntimeError):
+    """The configured MongoDB still has records outside this deployment's shop."""
+
 
 def now_iso() -> str:
     # Preserve subsecond order so a payment and bill created within one second
@@ -40,6 +64,14 @@ class Store:
 
     kind = "file"
     label = "local JSON store"
+
+    @property
+    def shop_id(self) -> str:
+        """Every scoped read and write is filtered by the current account's shop."""
+        return _shop_context.get() or config.SHOP_ID
+
+    def _scoped(self, collection: str) -> bool:
+        return collection in SHOP_SCOPED
 
     # --- primitives -----------------------------------------------------
     def _all(self, collection: str) -> list[dict]:
@@ -58,13 +90,44 @@ class Store:
         raise NotImplementedError
 
     # --- shop -----------------------------------------------------------
+    def _default_shop(self) -> dict:
+        if self.shop_id == config.SHOP_ID:
+            return {"id": self.shop_id, **SEED_SHOP}
+        return {"id": self.shop_id, "name": "", "gstin": "", "phone": "", "address": ""}
+
     def get_shop(self) -> dict:
-        return self._get("shop", "shop") or dict(SEED_SHOP)
+        return self._get("shop", self.shop_id) or self._default_shop()
 
     def save_shop(self, patch: dict) -> dict:
-        if not self._get("shop", "shop"):
-            self._insert("shop", {"id": "shop", **SEED_SHOP})
-        return self._patch("shop", "shop", patch) or self.get_shop()
+        if not self._get("shop", self.shop_id):
+            self._insert("shop", self._default_shop())
+        return self._patch("shop", self.shop_id, patch) or self.get_shop()
+
+    # --- owner ----------------------------------------------------------
+    def get_owner(self, owner_id: str = OWNER_ID) -> dict | None:
+        return self._get("users", owner_id)
+
+    def get_owner_by_email(self, email: str) -> dict | None:
+        return next((owner for owner in self._all("users") if owner.get("email") == email), None)
+
+    def has_owners(self) -> bool:
+        return bool(self._all("users"))
+
+    def save_owner(self, doc: dict) -> dict:
+        return self._insert("users", doc)
+
+    def update_owner(self, patch: dict, owner_id: str = OWNER_ID) -> dict | None:
+        return self._patch("users", owner_id, patch)
+
+    def delete_account(self, owner_id: str) -> None:
+        """Permanently remove one owner and every record in its current shop."""
+        raise NotImplementedError
+
+    def _counter_prefix(self) -> str:
+        return "invoice:" if self.shop_id == config.SHOP_ID else f"invoice:{self.shop_id}:"
+
+    def _counter_pattern(self) -> str:
+        return f"^{re.escape(self._counter_prefix())}[^:]+$"
 
     # --- items ----------------------------------------------------------
     def list_items(self) -> list[dict]:
@@ -112,7 +175,9 @@ class Store:
 
     def next_invoice_number(self, date_iso: str) -> str:
         fy = financial_year_label(date_iso)
-        return f"BM/{fy}/{self._next_seq(f'invoice:{fy}'):04d}"
+        # Preserve the original shop's existing counter; new shops start at 1.
+        key = f"{self._counter_prefix()}{fy}"
+        return f"BM/{fy}/{self._next_seq(key):04d}"
 
     # --- payments / purchases / adjustments -----------------------------
     def list_payments(self) -> list[dict]:
@@ -148,6 +213,18 @@ class FileStore(Store):
             self.state = {}
         self.state.setdefault("collections", {})
         self.state.setdefault("counters", {})
+        self._stamp_legacy()
+
+    def _stamp_legacy(self) -> None:
+        """A local store written before shop scoping keeps its records visible."""
+        changed = False
+        for collection in SHOP_SCOPED:
+            for doc in self.state["collections"].get(collection, []):
+                if not doc.get("shopId"):
+                    doc["shopId"] = self.shop_id
+                    changed = True
+        if changed:
+            self._write()
 
     def _write(self) -> None:
         temp = self.path.with_name(
@@ -173,9 +250,14 @@ class FileStore(Store):
 
     def _all(self, collection: str) -> list[dict]:
         with self.lock:
-            return copy.deepcopy(self.state["collections"].get(collection, []))
+            rows = copy.deepcopy(self.state["collections"].get(collection, []))
+        if self._scoped(collection):
+            return [doc for doc in rows if doc.get("shopId") == self.shop_id]
+        return rows
 
     def _insert(self, collection: str, doc: dict) -> dict:
+        if self._scoped(collection):
+            doc = {**doc, "shopId": self.shop_id}
         with self.lock:
             self.state["collections"].setdefault(collection, []).append(copy.deepcopy(doc))
             self._write()
@@ -184,20 +266,28 @@ class FileStore(Store):
     def _get(self, collection: str, doc_id: str) -> dict | None:
         with self.lock:
             for doc in self.state["collections"].get(collection, []):
-                if doc.get("id") == doc_id:
-                    return copy.deepcopy(doc)
+                if doc.get("id") != doc_id:
+                    continue
+                if self._scoped(collection) and doc.get("shopId") != self.shop_id:
+                    continue
+                return copy.deepcopy(doc)
         return None
 
     def _patch(self, collection: str, doc_id: str, patch: dict) -> dict | None:
         clean = {key: value for key, value in patch.items() if value is not None}
+        if self._scoped(collection):
+            clean["shopId"] = self.shop_id
         with self.lock:
             docs = self.state["collections"].get(collection, [])
             for index, doc in enumerate(docs):
-                if doc.get("id") == doc_id:
-                    merged = {**doc, **clean}
-                    docs[index] = merged
-                    self._write()
-                    return copy.deepcopy(merged)
+                if doc.get("id") != doc_id:
+                    continue
+                if self._scoped(collection) and doc.get("shopId") != self.shop_id:
+                    continue
+                merged = {**doc, **clean}
+                docs[index] = merged
+                self._write()
+                return copy.deepcopy(merged)
         return None
 
     def _next_seq(self, key: str) -> int:
@@ -206,6 +296,28 @@ class FileStore(Store):
             counters[key] = int(counters.get(key, 0)) + 1
             self._write()
             return counters[key]
+
+    def delete_account(self, owner_id: str) -> None:
+        shop_id = self.shop_id
+        counter_pattern = self._counter_pattern()
+        with self.lock:
+            collections = self.state["collections"]
+            for collection in SHOP_SCOPED:
+                collections[collection] = [
+                    doc for doc in collections.get(collection, []) if doc.get("shopId") != shop_id
+                ]
+            collections["shop"] = [
+                doc for doc in collections.get("shop", []) if doc.get("id") != shop_id
+            ]
+            collections["users"] = [
+                doc for doc in collections.get("users", []) if doc.get("id") != owner_id
+            ]
+            self.state["counters"] = {
+                key: value for key, value in self.state["counters"].items()
+                if not re.match(counter_pattern, key)
+            }
+            # All JSON changes share one lock and one atomic file replacement.
+            self._write()
 
 
 class MongoStore(Store):
@@ -218,10 +330,32 @@ class MongoStore(Store):
         self.client = MongoClient(uri, serverSelectionTimeoutMS=6000, tz_aware=True)
         self.client.admin.command("ping")
         self.db = self.client[db_name]
+        # Legacy untagged rows are ambiguous and must be migrated before boot.
+        # Rows belonging to other shops are valid in a multi-user database.
+        pending = [
+            collection
+            for collection in sorted(SHOP_SCOPED)
+            if self.db[collection].find_one({"shopId": {"$exists": False}}, {"_id": 1})
+            or self.db[collection].find_one({"shopId": None}, {"_id": 1})
+            or self.db[collection].find_one({"shopId": ""}, {"_id": 1})
+        ]
+        if pending:
+            raise ShopMigrationRequired(
+                "MongoDB shopId migration required before startup for: "
+                + ", ".join(pending)
+                + ". No data was written. Back up the database, then run "
+                "scripts/migrate_shop_id.py with --apply."
+            )
         self.db.items.create_index("nameTe")
         self.db.invoices.create_index("dateISO")
+        self.db.invoices.create_index([("shopId", 1), ("dateISO", -1)])
         self.db.payments.create_index("customerId")
         self.db.customers.create_index("phone")
+        self.db.customers.create_index([("shopId", 1), ("phone", 1)])
+        self.db.users.create_index("email", unique=True, sparse=True)
+
+    def get_owner_by_email(self, email: str) -> dict | None:
+        return self.db.users.find_one({"email": email}, {"_id": 0})
 
     def sales_analytics(self, month: str) -> dict:
         """Aggregate in MongoDB instead of downloading the complete invoice archive."""
@@ -230,7 +364,11 @@ class MongoStore(Store):
         year, month_number = (int(part) for part in month.split("-"))
         next_month = f"{year + (1 if month_number == 12 else 0):04d}-{1 if month_number == 12 else month_number + 1:02d}-01"
         rows = list(self.db.invoices.aggregate([
-            {"$match": {"status": "saved", "dateISO": {"$gte": f"{month}-01", "$lt": next_month}}},
+            {"$match": {
+                "status": "saved",
+                "shopId": self.shop_id,
+                "dateISO": {"$gte": f"{month}-01", "$lt": next_month},
+            }},
             {"$addFields": {"day": {"$substr": ["$dateISO", 0, 10]}}},
             {"$facet": {
                 "summary": [{"$group": {
@@ -270,20 +408,29 @@ class MongoStore(Store):
         result["products"] = [{**row["_id"], "quantity": row["quantity"], "salesPaise": int(row["salesPaise"])} for row in rows[0]["products"]]
         return result
 
+    def _filter(self, collection: str) -> dict:
+        return {"shopId": self.shop_id} if self._scoped(collection) else {}
+
     def _all(self, collection: str) -> list[dict]:
-        return list(self.db[collection].find({}, {"_id": 0}))
+        return list(self.db[collection].find(self._filter(collection), {"_id": 0}))
 
     def _insert(self, collection: str, doc: dict) -> dict:
-        self.db[collection].replace_one({"_id": doc["id"]}, {**doc, "_id": doc["id"]}, upsert=True)
+        if self._scoped(collection):
+            doc = {**doc, "shopId": self.shop_id}
+        query = {"_id": doc["id"], **self._filter(collection)}
+        self.db[collection].replace_one(query, {**doc, "_id": doc["id"]}, upsert=True)
         return doc
 
     def _get(self, collection: str, doc_id: str) -> dict | None:
-        return self.db[collection].find_one({"_id": doc_id}, {"_id": 0})
+        query = {"_id": doc_id, **self._filter(collection)}
+        return self.db[collection].find_one(query, {"_id": 0})
 
     def _patch(self, collection: str, doc_id: str, patch: dict) -> dict | None:
         clean = {key: value for key, value in patch.items() if value is not None}
+        if self._scoped(collection):
+            clean["shopId"] = self.shop_id
         if clean:
-            self.db[collection].update_one({"_id": doc_id}, {"$set": clean})
+            self.db[collection].update_one({"_id": doc_id, **self._filter(collection)}, {"$set": clean})
         return self._get(collection, doc_id)
 
     def _next_seq(self, key: str) -> int:
@@ -296,6 +443,16 @@ class MongoStore(Store):
             return_document=ReturnDocument.AFTER,
         )
         return int(doc["seq"])
+
+    def delete_account(self, owner_id: str) -> None:
+        shop_id = self.shop_id
+        # Keep the user until all business deletes succeed so storage failures
+        # do not silently sign out an account whose cleanup was incomplete.
+        for collection in SHOP_SCOPED:
+            self.db[collection].delete_many({"shopId": shop_id})
+        self.db.shop.delete_one({"_id": shop_id})
+        self.db.counters.delete_many({"_id": {"$regex": self._counter_pattern()}})
+        self.db.users.delete_one({"_id": owner_id})
 
 
 def _seed_history(store: Store) -> None:
@@ -391,8 +548,8 @@ def seed_all(store: Store) -> None:
     for customer in SEED_CUSTOMERS:
         if customer["name"] not in existing_customers:
             store.add_customer({"id": new_id(), "createdAt": now_iso(), **customer})
-    if not store._get("shop", "shop"):
-        store._insert("shop", {"id": "shop", **SEED_SHOP})
+    if not store._get("shop", store.shop_id):
+        store._insert("shop", {"id": store.shop_id, **SEED_SHOP})
     if config.SEED_DEMO_HISTORY and not store.list_invoices():
         _seed_history(store)
 
@@ -414,6 +571,10 @@ def init_store() -> Store:
                 _store = candidate
                 log.info("Connected to MongoDB database %s", config.MONGODB_DB)
                 return candidate
+            except ShopMigrationRequired:
+                # Never disguise an unmigrated Atlas database as a file-store
+                # outage: boot must stop before seed or owner writes can occur.
+                raise
             except Exception as exc:  # noqa: BLE001 - fall back to the local store
                 store_warning = f"MongoDB unavailable: {exc.__class__.__name__}"
                 log.warning("%s — falling back to the local JSON store", store_warning)

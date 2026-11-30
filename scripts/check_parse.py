@@ -119,6 +119,38 @@ def test_hinglish_baaki(resolved: dict) -> None:
     assert dal["unit"] == "kg", f"converted unit {dal['unit']}"
 
 
+def test_stock_query(resolved: dict) -> None:
+    assert resolved["intent"] == "stock_query" and resolved["stockQuery"] == "current", f"parse {resolved}"
+    assert item_at(resolved, 0)["nameTe"] == "చక్కెర", f"resolution {resolved}"
+
+
+def test_sold_query(resolved: dict) -> None:
+    assert resolved["intent"] == "stock_query" and resolved["stockQuery"] == "sold", f"parse {resolved}"
+
+
+def test_out_of_stock_query(resolved: dict) -> None:
+    assert resolved["intent"] == "stock_query" and resolved["stockQuery"] == "out_of_stock", f"parse {resolved}"
+    assert resolved["items"] == [], f"items {resolved['items']}"
+
+
+def test_stock_recount(resolved: dict) -> None:
+    assert resolved["intent"] == "stock_recount", f"parse {resolved}"
+    line = item_at(resolved, 0)
+    assert line["nameTe"] == "చక్కెర" and line["qty"] == 20 and line["unit"] == "kg", f"line {line}"
+
+
+def test_zero_stock_recount(resolved: dict) -> None:
+    assert resolved["intent"] == "stock_recount", f"parse {resolved}"
+    line = item_at(resolved, 0)
+    assert line["qty"] == 0 and line["nameTe"] == "చక్కెర", f"line {line}"
+
+
+def test_recount_unit_mismatch(resolved: dict) -> None:
+    assert resolved["intent"] == "stock_recount", f"parse {resolved}"
+    line = item_at(resolved, 0)
+    assert line["unitMismatch"] and line["qty"] is None and line["qtyConfidence"] == 0, f"line {line}"
+
+
 CASES = [
     ("బాకీ బిల్లు", "రమేష్ గారికి రెండు కిలోల చక్కెర, ఒక ఆయిల్ ప్యాకెట్ బాకీలో వేయండి", test_udhar_bill),
     ("నగదు బిల్లు", "సూరజ్‌కి 500 గ్రాముల పప్పు, రెండు టీ ప్యాకెట్లు నగదు బిల్లు చేయి", test_cash_bill),
@@ -130,6 +162,13 @@ CASES = [
     ("కొనుగోలు", "ఈ రోజు 5000 సరుకు కొన్నాను", test_purchase),
     ("తెలుగు + English inventory words", "రమేష్ గారికి 2 kg sugar, one oil packet udhar", test_mixed_english),
     ("Hindi/Urdu baaki + gram conversion", "రమేష్ కి ఐదు వందల గ్రాముల పప్పు baaki", test_hinglish_baaki),
+    ("current stock query", "చక్కెర స్టాక్ ఎంత ఉంది?", test_stock_query),
+    ("all-time sold query", "చక్కెర ఎన్ని అమ్మాయి?", test_sold_query),
+    ("out-of-stock query", "స్టాక్ అయిపోయినవి ఏవి?", test_out_of_stock_query),
+    ("confirmed physical stock recount", "చక్కెర స్టాక్ ఇరవై కిలోలు ఉంచు", test_stock_recount),
+    ("zero physical stock recount", "చక్కెర స్టాక్ సున్నా", test_zero_stock_recount),
+    ("physical stock statement", "చక్కెర స్టాక్ 20 కిలోలు ఉంది", test_stock_recount),
+    ("recount rejects incompatible units", "చక్కెర స్టాక్ 2 ప్యాకెట్లు ఉంచు", test_recount_unit_mismatch),
 ]
 
 for case_label, utterance, predicate in CASES:

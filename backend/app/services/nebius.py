@@ -12,7 +12,7 @@ from .. import config
 from ..models import UNITS
 
 log = logging.getLogger("billmaster.nebius")
-INTENTS = {"new_bill", "payment", "purchase", "sales_query", "unknown"}
+INTENTS = {"new_bill", "payment", "purchase", "sales_query", "stock_query", "stock_recount", "unknown"}
 
 UNDERSTANDING_SCHEMA = {
     "type": "object",
@@ -37,6 +37,7 @@ UNDERSTANDING_SCHEMA = {
         },
         "payment_mode": {"type": ["string", "null"], "enum": ["cash", "udhar", None]},
         "amount": {"type": ["number", "null"]},
+        "stockQuery": {"type": ["string", "null"], "enum": ["current", "sold", "out_of_stock", None]},
         "confidence": {
             "type": "object",
             "additionalProperties": False,
@@ -68,12 +69,13 @@ class AIConfidence(BaseModel):
 
 
 class AIResult(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
     intent: str = "unknown"
     customer: str | None = None
     items: list[AIItem] = Field(default_factory=list)
     payment_mode: str | None = None
     amount: float | None = None
+    stock_query: str | None = Field(default=None, alias="stockQuery")
     confidence: AIConfidence = Field(default_factory=AIConfidence)
 
 
@@ -97,6 +99,10 @@ RULES:
 - "రమేష్ గారు 200 ఇచ్చారు" => intent "payment", customer "రమేష్", amount 200.
 - "ఈ రోజు 5000 సరుకు కొన్నాను" => intent "purchase", amount 5000.
 - "ఈ రోజు ఎంత అమ్మకం?" => intent "sales_query".
+- "చక్కెర స్టాక్ ఎంత ఉంది?" => intent "stock_query", stockQuery "current", one named item with qty null.
+- "చక్కెర ఎన్ని అమ్మాయి?" => intent "stock_query", stockQuery "sold", one named item with qty null.
+- "స్టాక్ అయిపోయినవి ఏవి?" => intent "stock_query", stockQuery "out_of_stock", items [].
+- "చక్కెర స్టాక్ ఇరవై ఉంచు" or "చక్కెర స్టాక్ 0" => intent "stock_recount", one named item with the physical qty and unit. Zero is valid only for stock_recount.
 - Garbled, unrelated or no clear items => intent "unknown" with low confidence.
 - confidence is per field, 0 to 1, honest about uncertainty. Similar names such as రమేష్ and రమేశ్ must not be resolved by you: return the spoken name.
 
@@ -145,7 +151,10 @@ def _normalise(result: AIResult) -> dict:
         name = (item.name or "").strip()
         if not name:
             continue
-        qty = item.qty if item.qty is not None and item.qty > 0 else None
+        valid_qty = item.qty is not None and (
+            item.qty > 0 or (intent == "stock_recount" and item.qty >= 0)
+        )
+        qty = item.qty if valid_qty else None
         unit = item.unit if item.unit in UNITS else None
         items.append({"name": name, "qty": qty, "unit": unit})
     amount = result.amount if result.amount is not None and result.amount > 0 else None
@@ -155,6 +164,7 @@ def _normalise(result: AIResult) -> dict:
         "items": items,
         "payment_mode": mode,
         "amount": amount,
+        "stockQuery": result.stock_query if intent == "stock_query" and result.stock_query in {"current", "sold", "out_of_stock"} else None,
         "confidence": {
             "customer": min(1.0, max(0.0, result.confidence.customer)),
             "items": min(1.0, max(0.0, result.confidence.items)),

@@ -14,7 +14,7 @@ import tempfile
 import time
 from datetime import date, timedelta
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +28,23 @@ def check(condition: bool, message: str) -> None:
     print(f"ok    {message}")
 
 
+OWNER_PASSWORD = "check-password"
+COOKIE: str | None = None
+
+
+def sign_in(origin: str) -> None:
+    global COOKIE
+    body = json.dumps({"password": OWNER_PASSWORD}).encode("utf-8")
+    request = Request(
+        origin + "/api/auth/login",
+        data=body,
+        headers={"Content-Type": "application/json", "Origin": origin},
+        method="POST",
+    )
+    with urlopen(request, timeout=10) as response:
+        COOKIE = response.headers["Set-Cookie"].split(";", 1)[0]
+
+
 def api_request(
     origin: str,
     path: str,
@@ -36,10 +53,15 @@ def api_request(
     timeout: float = 5,
 ):
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
+    headers = {"Origin": origin}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    if COOKIE:
+        headers["Cookie"] = COOKIE
     request = Request(
         origin + path,
         data=data,
-        headers={"Content-Type": "application/json"} if data is not None else {},
+        headers=headers,
         method=method or ("POST" if data is not None else "GET"),
     )
     with urlopen(request, timeout=timeout) as response:
@@ -60,6 +82,7 @@ with tempfile.TemporaryDirectory(prefix="bill-master-http-") as temp_dir:
     env.update(
         {
             "BILL_MASTER_STORE_FILE": str(store_file),
+            "BM_OWNER_PASSWORD": OWNER_PASSWORD,
             "MONGODB_URI": "",
             "NEBIUS_API_KEY": "",
             "SARVAM_API_KEY": "",
@@ -107,6 +130,14 @@ with tempfile.TemporaryDirectory(prefix="bill-master-http-") as temp_dir:
             check("Bill Master" in html, "FastAPI serves the production frontend")
             check(health["ok"] and health["store"] == "file" and not health["ai"],
                   "health endpoint reports isolated local fallback")
+
+            try:
+                api_request(origin, "/api/bootstrap")
+                raise AssertionError("bootstrap answered without an owner session")
+            except HTTPError as error:
+                check(error.code == 401, "data routes reject requests without the owner session")
+            sign_in(origin)
+            check(api_request(origin, "/api/auth/me")["authenticated"], "owner session cookie is accepted")
 
             bootstrap = api_request(origin, "/api/bootstrap")
             check(len(bootstrap["items"]) == 15 and len(bootstrap["customers"]) == 4,
