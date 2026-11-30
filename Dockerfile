@@ -22,7 +22,6 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 
 COPY backend ./backend
 COPY --from=web-build /app/frontend/dist ./frontend/dist
-COPY .env.example ./
 
 RUN mkdir -p /app/.data
 
