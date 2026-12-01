@@ -117,8 +117,10 @@ def analytics_frame(month: str) -> dict:
         "walkInSalesPaise": 0,
         "invoiceCount": 0,
         "walkInInvoiceCount": 0,
+        "taxPaise": 0,
         "daily": days,
         "products": [],
+        "customers": [],
     }
 
 
@@ -126,12 +128,14 @@ def summarize_analytics(month: str, invoices: list[dict]) -> dict:
     result = analytics_frame(month)
     daily = {row["date"]: row for row in result["daily"]}
     products: dict[str, dict] = {}
+    customers: dict[str, dict] = {}
     for invoice in invoices:
         invoice_day = local_day(invoice["dateISO"])
         if invoice.get("status", "saved") != "saved" or invoice_day[:7] != month:
             continue
         total = int(invoice["totalPaise"])
         result["salesPaise"] += total
+        result["taxPaise"] += int(invoice.get("taxPaise") or 0)
         result["invoiceCount"] += 1
         if invoice.get("paymentMode") == "cash":
             result["cashPaise"] += total
@@ -143,6 +147,15 @@ def summarize_analytics(month: str, invoices: list[dict]) -> dict:
         day = daily[invoice_day]
         day["salesPaise"] += total
         day["invoiceCount"] += 1
+        customer_key = invoice.get("customerId") or f"walk-in:{invoice.get('customerName')}"
+        customer = customers.setdefault(customer_key, {
+            "customerId": invoice.get("customerId"),
+            "customerName": invoice.get("customerName") or "వాక్-ఇన్",
+            "salesPaise": 0,
+            "invoiceCount": 0,
+        })
+        customer["salesPaise"] += total
+        customer["invoiceCount"] += 1
         for line in invoice["lines"]:
             key = line.get("itemId") or line["nameTe"]
             product = products.setdefault(key, {
@@ -155,4 +168,7 @@ def summarize_analytics(month: str, invoices: list[dict]) -> dict:
             product["quantity"] += float(line["qty"])
             product["salesPaise"] += int(line["grossPaise"])
     result["products"] = sorted(products.values(), key=lambda row: (-row["salesPaise"], row["nameTe"]))
+    result["customers"] = sorted(
+        customers.values(), key=lambda row: (-row["salesPaise"], row["customerName"])
+    )[:8]
     return result

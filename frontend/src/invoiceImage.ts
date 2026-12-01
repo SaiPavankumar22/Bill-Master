@@ -45,7 +45,7 @@ const fitText = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number) 
 export async function invoiceImageFile(invoice: Invoice, shop: Shop): Promise<File> {
   await document.fonts.ready;
   const rows = Math.max(1, invoice.lines.length);
-  const height = Math.max(1560, 500 + rows * 66 + 390);
+  const height = Math.max(1080, 940 + rows * 66);
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
   canvas.height = height;
@@ -188,6 +188,7 @@ export async function invoiceImageFile(invoice: Invoice, shop: Shop): Promise<Fi
   rounded(ctx, MARGIN, summaryY, leftW, 220, 16);
   ctx.fillStyle = invoice.paymentMode === 'udhar' ? '#fff7e3' : '#eef8f3';
   ctx.fill();
+  ctx.textAlign = 'left';
 
   ctx.fillStyle = invoice.paymentMode === 'udhar' ? '#a26800' : teal;
   ctx.font = '800 18px Manrope, sans-serif';
@@ -265,13 +266,4 @@ export async function invoiceImageFile(invoice: Invoice, shop: Shop): Promise<Fi
   });
   const safeNumber = invoice.number.replace(/[^A-Za-z0-9]+/g, '-');
   return new File([blob], `invoice-${safeNumber}.jpg`, { type: 'image/jpeg' });
-}
-
-export function downloadFile(file: File): void {
-  const url = URL.createObjectURL(file);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = file.name;
-  anchor.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }

@@ -94,6 +94,16 @@ class PurchaseIn(ApiModel):
     note: str | None = None
 
 
+class StockPurchaseIn(ApiModel):
+    """A received delivery for one catalog item; it raises that item's stock."""
+
+    item_id: str
+    qty: float = Field(gt=0, le=1_000_000)
+    amount_paise: int = Field(default=0, ge=0)
+    supplier: str | None = None
+    note: str | None = None
+
+
 class ShopIn(ApiModel):
     name: str | None = None
     gstin: str | None = None

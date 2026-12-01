@@ -1,7 +1,13 @@
 """Fuzzy matching of spoken item and customer names against the catalog."""
 from __future__ import annotations
 
-from .telugu import fold_telugu, normalized_tokens, strip_honorific
+from .telugu import (
+    fold_telugu,
+    latin_skeleton,
+    normalized_tokens,
+    strip_honorific,
+    synonym_variants,
+)
 
 
 def levenshtein(a: str, b: str) -> int:
@@ -34,7 +40,26 @@ def similarity(a: str, b: str) -> float:
     return max(0.0, 1 - levenshtein(a, b) / max(len(a), len(b)))
 
 
-def _score_alias(text_folded: str, text_tokens: list[str], alias: str) -> float:
+def _score_latin(text_latin: str, alias_latin: str) -> float:
+    """Compare phonetic spellings so షుగర్, shugar and sugar all agree."""
+    if len(alias_latin) < 3 or len(text_latin) < 3:
+        return 0.0
+    if text_latin == alias_latin:
+        return 1.0
+    padded_text = f" {text_latin} "
+    if f" {alias_latin} " in padded_text:
+        return 0.92
+    text_tokens = text_latin.split(" ")
+    alias_tokens = alias_latin.split(" ")
+    matched = 0.0
+    for alias_token in alias_tokens:
+        token_best = max((similarity(token, alias_token) for token in text_tokens), default=0.0)
+        if token_best >= 0.78:
+            matched += token_best
+    return (matched / len(alias_tokens)) * 0.9
+
+
+def _score_alias(text_folded: str, text_latin: str, text_tokens: list[str], alias: str) -> float:
     folded_alias = fold_telugu(alias)
     if len(folded_alias) < 2:
         return 0.0
@@ -56,7 +81,19 @@ def _score_alias(text_folded: str, text_tokens: list[str], alias: str) -> float:
             matched += token_best
     if alias_tokens:
         best = max(best, (matched / len(alias_tokens)) * 0.86)
+    best = max(best, _score_latin(text_latin, latin_skeleton(alias)))
     return min(1.0, best)
+
+
+def item_aliases(item: dict) -> list[str]:
+    """Every name the shop uses for this item, in both scripts and as synonyms."""
+    base = [item.get("nameTe", ""), item.get("nameEn", ""), *item.get("aliases", [])]
+    expanded: list[str] = []
+    for alias in base:
+        if alias:
+            expanded.append(alias)
+            expanded.extend(synonym_variants(alias))
+    return [alias for alias in dict.fromkeys(expanded) if alias]
 
 
 def score_item(text: str, item: dict) -> float:
@@ -64,8 +101,11 @@ def score_item(text: str, item: dict) -> float:
     if not folded:
         return 0.0
     tokens = normalized_tokens(text)
-    candidates = [item.get("nameTe", ""), item.get("nameEn", ""), *item.get("aliases", [])]
-    return max((_score_alias(folded, tokens, alias) for alias in candidates if alias), default=0.0)
+    latin = latin_skeleton(folded)
+    return max(
+        (_score_alias(folded, latin, tokens, alias) for alias in item_aliases(item)),
+        default=0.0,
+    )
 
 
 def score_customer(text: str, customer: dict) -> float:
@@ -73,7 +113,7 @@ def score_customer(text: str, customer: dict) -> float:
     if not folded:
         return 0.0
     tokens = normalized_tokens(text)
-    best = _score_alias(folded, tokens, customer.get("name", ""))
+    best = _score_alias(folded, latin_skeleton(folded), tokens, customer.get("name", ""))
     digits = "".join(ch for ch in text if ch.isdigit())
     phone = "".join(ch for ch in customer.get("phone", "") if ch.isdigit())
     if len(phone) >= 8 and phone[-8:] in digits:

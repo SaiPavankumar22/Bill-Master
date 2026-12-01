@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 TE_DIGIT_TABLE = str.maketrans("౦౧౨౩౪౫౬౭౮౯", "0123456789")
 
@@ -213,3 +214,170 @@ def strip_honorific(token: str) -> str:
 
 def normalized_tokens(text: str) -> list[str]:
     return [strip_honorific(token) for token in fold_telugu(text).split(" ") if token]
+
+
+# --- cross-script matching -------------------------------------------------
+# Speech recognition writes an English word spoken by a Telugu speaker in Telugu
+# letters ("sugar" -> "షుగర్"), and shopkeepers also say Telugu words for items
+# whose catalog name is English ("చక్కెర" for "sugar"). Both directions need a
+# shared phonetic spelling instead of a raw string comparison.
+
+_TE_CONSONANTS = {
+    "క": "k", "ఖ": "kh", "గ": "g", "ఘ": "gh", "ఙ": "ng",
+    "చ": "ch", "ఛ": "chh", "జ": "j", "ఝ": "jh", "ఞ": "ny",
+    "ట": "t", "ఠ": "th", "డ": "d", "ఢ": "dh", "ణ": "n",
+    "త": "t", "థ": "th", "ద": "d", "ధ": "dh", "న": "n",
+    "ప": "p", "ఫ": "ph", "బ": "b", "భ": "bh", "మ": "m",
+    "య": "y", "ర": "r", "ఱ": "r", "ల": "l", "ళ": "l", "ఴ": "l",
+    "వ": "v", "శ": "sh", "ష": "sh", "స": "s", "హ": "h",
+}
+
+_TE_VOWELS = {
+    "అ": "a", "ఆ": "aa", "ఇ": "i", "ఈ": "ee", "ఉ": "u", "ఊ": "oo",
+    "ఋ": "ru", "ఌ": "lu", "ఎ": "e", "ఏ": "ee", "ఐ": "ai",
+    "ఒ": "o", "ఓ": "oo", "ఔ": "au",
+}
+
+_TE_MATRAS = {
+    "ా": "aa", "ి": "i", "ీ": "ee", "ు": "u", "ూ": "oo", "ృ": "ru",
+    "ౄ": "ru", "ె": "e", "ే": "ee", "ై": "ai", "ొ": "o", "ో": "oo", "ౌ": "au",
+}
+
+_TE_MARKS = {"ఁ": "", "ం": "n", "ః": "h", "ఽ": ""}
+_TE_VIRAMA = "్"
+_TE_DIGITS = str.maketrans("౦౧౨౩౪౫౬౭౮౯", "0123456789")
+
+
+def telugu_to_latin(text: str) -> str:
+    """Phonetic Latin spelling of Telugu text; Latin characters pass through."""
+    text = text.translate(_TE_DIGITS)
+    out: list[str] = []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char in _TE_VOWELS:
+            out.append(_TE_VOWELS[char])
+            index += 1
+            continue
+        if char in _TE_CONSONANTS:
+            syllable = _TE_CONSONANTS[char]
+            index += 1
+            if index < len(text) and text[index] == _TE_VIRAMA:
+                index += 1
+            elif index < len(text) and text[index] in _TE_MATRAS:
+                syllable += _TE_MATRAS[text[index]]
+                index += 1
+            else:
+                syllable += "a"
+            out.append(syllable)
+            continue
+        if char in _TE_MARKS:
+            out.append(_TE_MARKS[char])
+            index += 1
+            continue
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
+def latin_skeleton(text: str) -> str:
+    """Comparable spelling: phonetic, lower case, doubled letters collapsed."""
+    latin = telugu_to_latin(text).lower()
+    latin = re.sub(r"[^a-z0-9]+", " ", latin)
+    for source, target in (("ph", "f"), ("sh", "s"), ("ch", "c"), ("w", "v"), ("x", "ks")):
+        latin = latin.replace(source, target)
+    latin = re.sub(r"(.)\1+", r"\1", latin)
+    return re.sub(r"\s+", " ", latin).strip()
+
+
+# Everyday shop words: an item saved as "sugar" must match "చక్కెర", "షుగర్"
+# or "chakara" without asking the shopkeeper to set the item up again.
+ITEM_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "sugar": ("చక్కెర", "పంచదార", "షుగర్", "sugar", "chakkera", "chakara", "panchadara", "shugar", "chini"),
+    "salt": ("ఉప్పు", "salt", "uppu", "namak"),
+    "rice": ("బియ్యం", "బియ్యము", "rice", "biyyam", "sona masuri"),
+    "dal": ("పప్పు", "కందిపప్పు", "పెసరపప్పు", "శనగపప్పు", "dal", "pappu", "toor dal"),
+    "oil": ("నూనె", "ఆయిల్", "oil", "nune", "tel"),
+    "milk": ("పాలు", "milk", "paalu", "pal"),
+    "tea": ("టీ", "టీ పొడి", "tea", "tea powder"),
+    "coffee": ("కాఫీ", "coffee"),
+    "flour": ("పిండి", "గోధుమ పిండి", "మైదా", "atta", "flour", "maida", "wheat flour"),
+    "soap": ("సబ్బు", "soap", "sabbu"),
+    "shampoo": ("షాంపూ", "షాంపో", "shampoo"),
+    "biscuit": ("బిస్కెట్", "బిస్కెట్లు", "biscuit", "biscuits", "bisket"),
+    "masala": ("మసాలా", "మసాల", "masala"),
+    "chilli powder": ("కారం", "కారపొడి", "chilli powder", "chili powder", "karam"),
+    "turmeric": ("పసుపు", "turmeric", "pasupu", "haldi"),
+    "jaggery": ("బెల్లం", "jaggery", "bellam", "gur"),
+    "ghee": ("నెయ్యి", "ghee", "neyyi"),
+    "egg": ("గుడ్డు", "గుడ్లు", "egg", "eggs", "guddu"),
+    "poha": ("అటుకులు", "poha", "atukulu"),
+    "rava": ("రవ్వ", "రవ్వా", "rava", "sooji", "suji"),
+    "besan": ("శనగపిండి", "బేసన్", "besan", "gram flour"),
+    "mustard": ("ఆవాలు", "mustard", "aavalu"),
+    "cumin": ("జీలకర్ర", "cumin", "jeera", "zeera"),
+    "coriander": ("కొత్తిమీర", "ధనియాలు", "coriander", "dhaniyalu"),
+    "tamarind": ("చింతపండు", "tamarind", "chintapandu"),
+    "dry chilli": ("ఎండుమిర్చి", "dry chilli", "endumirapa"),
+    "onion": ("ఉల్లిపాయ", "ఉల్లి", "onion", "ullipaya", "ulli"),
+    "potato": ("బంగాళదుంప", "ఆలుగడ్డ", "potato", "bangaladumpa", "alugadda"),
+    "tomato": ("టమాటా", "tomato"),
+    "brinjal": ("వంకాయ", "brinjal", "eggplant", "vankaya"),
+    "okra": ("బెండకాయ", "okra", "lady finger", "bendakaya"),
+    "drumstick": ("మునగకాయ", "drumstick", "munagakaya"),
+    "bottle gourd": ("సొరకాయ", "bottle gourd", "sorakaya"),
+    "bitter gourd": ("కాకరకాయ", "bitter gourd", "kakarakaya"),
+    "curry leaves": ("కరివేపాకు", "curry leaves", "karivepaku"),
+    "coconut": ("కొబ్బరి", "కొబ్బరికాయ", "coconut", "kobbari"),
+    "banana": ("అరటి", "అరటిపండు", "banana", "arati"),
+    "mango": ("మామిడి", "మామిడిపండు", "mango", "mamidi"),
+    "bread": ("బ్రెడ్", "bread"),
+    "butter": ("వెన్న", "butter", "venna"),
+    "curd": ("పెరుగు", "curd", "yogurt", "perugu"),
+    "pencil": ("పెన్సిల్", "pencil"),
+    "notebook": ("నోటుబుక్", "పుస్తకం", "notebook", "book"),
+    "detergent": ("సర్ఫ్", "డిటర్జెంట్", "detergent", "surf"),
+    "toothpaste": ("టూత్‌పేస్ట్", "toothpaste", "colgate"),
+    "matchbox": ("అగ్గిపెట్టె", "matchbox", "aggipette"),
+    "candle": ("కొవ్వొత్తి", "candle", "kovvotti"),
+    "vermicelli": ("సేమియా", "vermicelli", "semiya"),
+    "sago": ("సగ్గుబియ్యం", "sago", "saggubiyyam"),
+}
+
+# One phonetic word -> the concept it belongs to, built once at import.
+_SKELETON_TO_CONCEPT: dict[str, str] = {
+    skeleton: concept
+    for concept, variants in ITEM_SYNONYMS.items()
+    for skeleton in (latin_skeleton(variant) for variant in variants)
+    if len(skeleton) >= 3
+}
+
+
+@lru_cache(maxsize=2048)
+def synonym_variants(text: str) -> tuple[str, ...]:
+    """Other spellings of the same everyday item, in Telugu and Latin script."""
+    key = latin_skeleton(text)
+    if not key:
+        return ()
+    concepts = {_SKELETON_TO_CONCEPT[token] for token in key.split(" ") if token in _SKELETON_TO_CONCEPT}
+    return tuple(dict.fromkeys(
+        variant for concept in concepts for variant in ITEM_SYNONYMS[concept]
+    ))
+
+
+def suggest_aliases(name_te: str, name_en: str = "", aliases: list[str] | None = None) -> list[str]:
+    """Aliases stored with a new item so later speech resolves without setup."""
+    words = [alias for alias in (name_te, name_en, *(aliases or [])) if alias and alias.strip()]
+    generated = [name_te.strip()] if name_te.strip() else []
+    if name_te.strip():
+        phonetic = telugu_to_latin(name_te).strip()
+        if phonetic and phonetic.lower() != name_te.strip().lower():
+            generated.append(phonetic)
+    for word in words:
+        generated.extend(synonym_variants(word))
+    seen: dict[str, str] = {}
+    for alias in generated:
+        cleaned = alias.strip()
+        if cleaned:
+            seen.setdefault(cleaned.lower(), cleaned)
+    return list(seen.values())[:14]

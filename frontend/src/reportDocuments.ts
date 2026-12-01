@@ -1,5 +1,5 @@
 import type { Invoice, MonthlyReport, Shop } from '../shared/types';
-import { downloadPdfPages } from './pdf';
+import { downloadPdfPages, pdfFileFromPages } from './pdf';
 
 const CURRENCY = new Intl.NumberFormat('en-IN', {
   minimumFractionDigits: 2,
@@ -174,6 +174,55 @@ function salesTable(invoices: Invoice[], en: boolean): string {
 }
 
 
+/** A one-page invoice PDF the shopkeeper can send to WhatsApp. */
+export async function invoicePdfFile(invoice: Invoice, shop: Shop, en: boolean): Promise<File> {
+  const label = {
+    customer: en ? 'Customer' : 'కస్టమర్',
+    items: en ? 'Items' : 'వస్తువులు',
+    item: en ? 'Item' : 'వస్తువు',
+    qty: en ? 'Qty' : 'పరిమాణం',
+    rate: en ? 'Rate' : 'ధర',
+    amount: en ? 'Amount' : 'మొత్తం',
+    gst: en ? 'GST' : 'పన్ను',
+    total: en ? 'Total' : 'మొత్తం',
+    udhar: en ? 'Udhar' : 'బాకీ',
+    cash: en ? 'Cash' : 'నగదు',
+    invoice: en ? 'Invoice' : 'బిల్లు',
+    oldBalance: en ? 'Old balance' : 'పాత బాకీ',
+    newBalance: en ? 'New balance' : 'కొత్త బాకీ',
+    paid: en ? 'This invoice is fully paid.' : 'ఈ బిల్లు పూర్తిగా చెల్లించబడింది.',
+  };
+  const before = invoice.balanceBeforePaise ?? 0;
+  const after = invoice.balanceAfterPaise
+    ?? (invoice.paymentMode === 'udhar' ? before + invoice.totalPaise : before);
+  const rows = invoice.lines.map(line => `
+    <tr>
+      <td>${escapeHtml(line.nameTe)}<br><span class="muted">${label.gst} ${line.taxRate}% · ${escapeHtml(money(line.taxPaise))}</span></td>
+      <td class="num">${escapeHtml(Number(line.qty.toFixed(3)))} ${escapeHtml(unitLabel(line.unit))}</td>
+      <td class="num">${escapeHtml(money(line.unitPricePaise))}</td>
+      <td class="num strong">${escapeHtml(money(line.grossPaise))}</td>
+    </tr>`).join('');
+  const balance = invoice.paymentMode === 'udhar'
+    ? `${label.oldBalance} ${escapeHtml(money(before))} · ${label.newBalance} <b>${escapeHtml(money(after))}</b>`
+    : label.paid;
+  const body = `
+    <div class="bm-pdf-lead"><div><h1>${label.invoice} ${escapeHtml(invoice.number)}</h1><p>${escapeHtml(dateLabel(invoice.dateISO))} · ${escapeHtml(timeLabel(invoice.dateISO))}</p></div><span class="bm-pdf-badge">${invoice.paymentMode === 'udhar' ? label.udhar : label.cash}</span></div>
+    ${metricCards([
+      { label: label.customer, value: invoice.customerName },
+      { label: label.gst, value: money(invoice.taxPaise) },
+      { label: label.total, value: money(invoice.totalPaise) },
+    ])}
+    <div class="bm-pdf-section"><h2>${label.items}</h2><span>${invoice.lines.length}</span></div>
+    ${table([label.item, label.qty, label.rate, label.amount], rows)}
+    <div class="bm-pdf-tax-summary">
+      <div class="bm-pdf-note">${balance}</div>
+      <div class="bm-pdf-total-box"><small>${label.total}</small><strong>${escapeHtml(money(invoice.totalPaise))}</strong><span>${label.gst} ${escapeHtml(money(invoice.taxPaise))}</span></div>
+    </div>`;
+  const page = pageFrame(shop, label.invoice, invoice.number, body, 1, 1, en);
+  const safeNumber = invoice.number.replace(/[^A-Za-z0-9]+/g, '-');
+  return pdfFileFromPages([page], `invoice-${safeNumber}.pdf`, PDF_CSS);
+}
+
 export async function downloadMonthlyReportPdf(
   report: MonthlyReport,
   shop: Shop,
@@ -203,9 +252,9 @@ export async function downloadMonthlyReportPdf(
       <div class="bm-pdf-total-box"><small>${en ? 'Total GST' : 'మొత్తం పన్ను'}</small><strong>${escapeHtml(money(report.taxPaise))}</strong><span>${en ? 'Included in sales' : 'అమ్మకాల్లో కలిపి ఉంది'}</span></div>
     </div>`;
 
-  const invoicePages = chunk(report.invoiceRecords, 20);
+  const invoicePages = report.invoiceRecords.length ? chunk(report.invoiceRecords, 20) : [];
   const invoicePageBodies = invoicePages.map((records, index) => `
-    <div class="bm-pdf-lead"><div><h1>${en ? 'Invoice register' : 'బిల్లు రిజిస్టర్'}</h1><p>${escapeHtml(monthLabel(report.month, en))} · ${report.invoiceCount} ${en ? 'active invoices' : 'చెల్లుతున్న బిల్లులు'}${index ? ` · ${en ? 'continued' : 'కొనసాగింపు'}` : ''}</p></div><span class="bm-pdf-badge">${records.length}/${report.invoiceRecords.length}</span></div>
+    <div class="bm-pdf-lead"><div><h1>${en ? 'Invoice register' : 'బిల్లు రిజిస్టర్'}</h1><p>${escapeHtml(monthLabel(report.month, en))} · ${report.invoiceCount} ${en ? 'active invoices' : 'చెల్లుతున్న బిల్లులు'}${index ? ` · ${en ? 'continued' : 'కొనసాగింపు'}` : ''}</p></div><span class="bm-pdf-badge">${report.invoiceRecords.length} ${en ? 'bills' : 'బిల్లులు'}</span></div>
     ${invoiceTableFromRecords(records, en)}`);
 
   const activity = [
@@ -231,7 +280,7 @@ export async function downloadMonthlyReportPdf(
       amount: row.deltaPaise,
     })),
   ].sort((left, right) => left.date.localeCompare(right.date));
-  const activityPages = chunk(activity, 22);
+  const activityPages = activity.length ? chunk(activity, 22) : [];
   const activityBodies = activityPages.map((records, index) => `
     <div class="bm-pdf-lead"><div><h1>${en ? 'Payments, purchases & adjustments' : 'చెల్లింపులు, కొనుగోళ్లు & సర్దుబాట్లు'}</h1><p>${escapeHtml(monthLabel(report.month, en))}${index ? ` · ${en ? 'continued' : 'కొనసాగింపు'}` : ''}</p></div><span class="bm-pdf-badge">${activity.length} ${en ? 'entries' : 'ఎంట్రీలు'}</span></div>
     ${table(

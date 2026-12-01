@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from . import config
 from .auth import COOKIE_NAME, ensure_owner, require_owner, require_same_origin, verify_session
 from .db import shop_scope
-from .routes import auth, catalog, health, invoices, records, reports, speech
+from .routes import auth, catalog, health, inventory, invoices, records, reports, speech
 
 
 @asynccontextmanager
@@ -43,7 +43,7 @@ app.add_middleware(
 # Every data and AI route is scoped to the signed-in account's shop and guarded
 # by an origin check on writes. Health, signup, login, and logout are public.
 protected = [Depends(require_owner), Depends(require_same_origin)]
-for module in (speech, catalog, invoices, records, reports):
+for module in (speech, catalog, invoices, records, reports, inventory):
     app.include_router(module.router, dependencies=protected)
 app.include_router(health.data_router, dependencies=protected)
 app.include_router(health.router)

@@ -1,0 +1,173 @@
+/* Mobile layout fixes, the manual billing panel and the inventory page. */
+
+.app main { min-width: 0; }
+
+/* --- phone fixes for the bill review card ------------------------------- */
+@media (max-width: 560px) {
+  .app main { padding: 16px 12px 96px; overflow-x: clip; }
+  .card, .hero, .success, .line { max-width: 100%; min-width: 0; }
+  .card { padding: 14px; }
+  .page-title h1 { font-size: 26px; }
+
+  .unknown-price-form { padding: 11px; font-size: 16px; overflow-wrap: anywhere; }
+  .unknown-price-form > small { font-size: 14px; line-height: 1.35; }
+  .unknown-price-row { flex-wrap: wrap; }
+  .unknown-price-row input,
+  .unknown-price-row select { flex: 1 1 100%; min-height: 46px; }
+  .unknown-price-row button {
+    flex: 1 1 100%; min-width: 0; min-height: 44px;
+    font-size: 15px; padding: 9px 11px; white-space: normal; line-height: 1.25;
+  }
+  .unknown-price-actions {
+    flex-direction: column-reverse; align-items: stretch;
+    gap: 8px; margin-top: 6px;
+  }
+  .unknown-price-actions .primary {
+    flex: 1 1 auto; width: 100%;
+    font-size: 15px; line-height: 1.3; padding: 10px 12px; white-space: normal;
+  }
+  .unknown-price-actions .text-btn { width: 100%; }
+
+  .line-title { flex-wrap: wrap; gap: 6px; }
+  .line-title b { font-size: 16px; overflow-wrap: anywhere; }
+  .line-edit > div:first-child { flex: 1 1 100%; }
+  .line-edit small { font-size: 14px; line-height: 1.35; }
+  .line-edit > b { min-width: 0; font-size: 16px; }
+  .qty { gap: 4px; }
+  .qty input { width: 62px; }
+  .addline select { max-width: 100%; }
+  .mode-row button { font-size: 16px; }
+
+  .bottom-nav { justify-content: flex-start; overflow-x: auto; }
+  .bottom-nav button { flex: 1 1 0; min-width: 0; padding: 3px 1px; }
+  .bottom-nav button span { width: 32px; height: 26px; }
+  .bottom-nav button small {
+    font-size: 11px; max-width: 100%;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+}
+
+@media (max-width: 400px) {
+  .bottom-nav button small { font-size: 10px; }
+}
+
+/* --- manual bill -------------------------------------------------------- */
+.manual-open { margin-top: 8px; }
+.wa-pdf { background: #4a3dbb; }
+
+.manual-sale { display: grid; gap: 14px; scroll-margin-top: 12px; }
+.manual-sale .section-head { align-items: flex-start; }
+.manual-sale .section-head h2 { margin: 2px 0 0; }
+
+.manual-block { display: grid; gap: 9px; }
+.manual-block-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  flex-wrap: wrap;
+}
+.manual-block-head b { font-size: 17px; }
+
+.manual-field { display: grid; gap: 5px; font-size: 15px; color: var(--muted); }
+.manual-field select { width: 100%; }
+.manual-customer { margin: 0; grid-template-columns: 1fr 1fr; }
+.manual-search { width: 100%; }
+
+.manual-item-list { display: grid; gap: 7px; }
+.manual-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  border: 1px solid var(--line); background: var(--surface);
+  border-radius: 11px; padding: 9px 12px; text-align: left; color: var(--text);
+  min-height: 48px;
+}
+.manual-item:hover { border-color: var(--green); }
+.manual-item span:first-child { display: grid; min-width: 0; }
+.manual-item b { font-size: 16px; overflow-wrap: anywhere; }
+.manual-item small { color: var(--muted); font-size: 14px; }
+.manual-item span:last-child { color: var(--green); font-weight: 800; font-size: 20px; }
+
+.manual-lines { display: grid; gap: 7px; }
+.manual-line {
+  display: flex; align-items: center; gap: 8px;
+  border: 1px solid var(--line); border-radius: 11px; padding: 9px 11px;
+  flex-wrap: wrap;
+}
+.manual-line > div:first-child { display: grid; min-width: 0; flex: 1 1 110px; }
+.manual-line b { font-size: 16px; overflow-wrap: anywhere; }
+.manual-line small { color: var(--muted); font-size: 14px; }
+.manual-line-total { margin-left: auto; font-size: 16px; }
+.manual-remove { min-height: 36px; padding: 2px 8px; color: var(--muted); font-size: 20px; }
+
+.manual-review { display: grid; gap: 8px; }
+.manual-review-row {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  border-bottom: 1px dashed var(--line); padding-bottom: 7px; font-size: 16px;
+}
+.manual-review-row span { min-width: 0; overflow-wrap: anywhere; }
+.manual-review-row b { white-space: nowrap; }
+.manual-review-actions { display: flex; gap: 9px; align-items: center; }
+.manual-review-actions .primary { flex: 1; }
+
+@media (max-width: 560px) {
+  .manual-customer { grid-template-columns: 1fr; }
+  .manual-line > div:first-child { flex: 1 1 100%; }
+  .manual-line-total { margin-left: 0; }
+  .manual-review-actions { flex-direction: column-reverse; align-items: stretch; }
+  .manual-review-actions .text-btn { width: 100%; }
+}
+
+@media (min-width: 620px) {
+  .manual-item-list { grid-template-columns: 1fr 1fr; }
+}
+
+/* --- inventory ---------------------------------------------------------- */
+.inventory-receive .form-grid { margin-bottom: 4px; }
+.inventory-field { display: grid; gap: 5px; font-size: 15px; color: var(--muted); min-width: 0; }
+.inventory-field input, .inventory-field select { width: 100%; min-width: 0; }
+.inventory-notice {
+  margin: 8px 0 0; padding: 9px 12px; border-radius: 10px;
+  background: var(--success-bg); color: var(--success); font-size: 15px;
+}
+.inventory-search { margin: 10px 0 4px; }
+.inventory-search input { width: 100%; }
+
+.inventory-table-wrap { overflow-x: auto; }
+.inventory-table { width: 100%; min-width: 470px; border-collapse: collapse; font-size: 15px; }
+.inventory-table th {
+  text-align: left; font-size: 12px; font-weight: 700; letter-spacing: .02em;
+  color: var(--muted); padding: 8px 6px; border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.inventory-table td { padding: 9px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.inventory-table td b { display: block; font-size: 15px; overflow-wrap: anywhere; }
+.inventory-table td small { display: block; color: var(--muted); font-size: 12px; }
+.inventory-table .num { text-align: right; white-space: nowrap; }
+.inventory-table .inventory-low td { background: var(--warning-bg); }
+.inventory-badge {
+  display: inline-block; margin-top: 2px; padding: 1px 7px; border-radius: 20px;
+  background: var(--warning); color: #fff; font-size: 11px; font-weight: 700;
+}
+
+.inventory-receipt {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap;
+}
+.inventory-receipt > div { display: grid; min-width: 0; flex: 1 1 140px; }
+.inventory-receipt b { font-size: 16px; overflow-wrap: anywhere; }
+.inventory-receipt small { color: var(--muted); font-size: 13px; }
+.inventory-receipt-qty { color: var(--success); font-weight: 700; white-space: nowrap; }
+.inventory-receipt > strong { white-space: nowrap; }
+
+@media (max-width: 560px) {
+  .inventory-receive .form-grid.item-form { grid-template-columns: 1fr; }
+  .inventory-table { min-width: 430px; }
+  .inventory-table th, .inventory-table td { padding: 7px 4px; }
+}
+
+/* --- analytics ---------------------------------------------------------- */
+.analytics-toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap;
+}
+@media (max-width: 560px) {
+  .analytics-toolbar { align-items: stretch; }
+  .analytics-toolbar > button { width: 100%; }
+}

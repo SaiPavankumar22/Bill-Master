@@ -32,7 +32,9 @@ log = logging.getLogger("billmaster.db")
 OWNER_ID = "owner"
 # Business collections are tagged with the account's shop id. Shop profile,
 # user, and counter documents use their own ids and stay globally addressable.
-SHOP_SCOPED = frozenset({"items", "customers", "invoices", "payments", "purchases", "adjustments"})
+SHOP_SCOPED = frozenset({
+    "items", "customers", "invoices", "payments", "purchases", "adjustments", "stockPurchases"
+})
 _shop_context: ContextVar[str | None] = ContextVar("bill_master_shop_id", default=None)
 
 
@@ -203,6 +205,14 @@ class Store:
 
     def add_purchase(self, doc: dict, idempotency_key: str | None = None) -> dict:
         return self._create_once("purchases", doc, idempotency_key)
+
+    def list_stock_purchases(self) -> list[dict]:
+        return sorted(
+            self._all("stockPurchases"), key=lambda receipt: receipt["dateISO"], reverse=True
+        )
+
+    def add_stock_purchase(self, doc: dict, idempotency_key: str | None = None) -> dict:
+        return self._create_once("stockPurchases", doc, idempotency_key)
 
     def list_adjustments(self) -> list[dict]:
         return sorted(self._all("adjustments"), key=lambda adjustment: adjustment["dateISO"], reverse=True)
@@ -397,7 +407,17 @@ class MongoStore(Store):
                     "walkInSalesPaise": {"$sum": {"$cond": [{"$eq": [{"$ifNull": ["$customerId", None]}, None]}, "$totalPaise", 0]}},
                     "walkInInvoiceCount": {"$sum": {"$cond": [{"$eq": [{"$ifNull": ["$customerId", None]}, None]}, 1, 0]}},
                     "invoiceCount": {"$sum": 1},
+                    "taxPaise": {"$sum": {"$ifNull": ["$taxPaise", 0]}},
                 }}],
+                "customers": [
+                    {"$group": {
+                        "_id": {"customerId": "$customerId", "customerName": "$customerName"},
+                        "salesPaise": {"$sum": "$totalPaise"},
+                        "invoiceCount": {"$sum": 1},
+                    }},
+                    {"$sort": {"salesPaise": -1, "_id.customerName": 1}},
+                    {"$limit": 8},
+                ],
                 "daily": [
                     {"$group": {"_id": "$day", "salesPaise": {"$sum": "$totalPaise"}, "invoiceCount": {"$sum": 1}}},
                     {"$sort": {"_id": 1}},
@@ -417,7 +437,7 @@ class MongoStore(Store):
         if not rows:
             return result
         summary = rows[0]["summary"][0] if rows[0]["summary"] else {}
-        for key in ("salesPaise", "cashPaise", "walkInSalesPaise", "invoiceCount", "walkInInvoiceCount"):
+        for key in ("salesPaise", "cashPaise", "walkInSalesPaise", "invoiceCount", "walkInInvoiceCount", "taxPaise"):
             result[key] = int(summary.get(key, 0))
         result["udharPaise"] = result["salesPaise"] - result["cashPaise"]
         daily = {row["date"]: row for row in result["daily"]}
@@ -425,6 +445,15 @@ class MongoStore(Store):
             if row["_id"] in daily:
                 daily[row["_id"]].update({"salesPaise": int(row["salesPaise"]), "invoiceCount": int(row["invoiceCount"])})
         result["products"] = [{**row["_id"], "quantity": row["quantity"], "salesPaise": int(row["salesPaise"])} for row in rows[0]["products"]]
+        result["customers"] = [
+            {
+                "customerId": row["_id"].get("customerId"),
+                "customerName": row["_id"].get("customerName") or "వాక్-ఇన్",
+                "salesPaise": int(row["salesPaise"]),
+                "invoiceCount": int(row["invoiceCount"]),
+            }
+            for row in rows[0].get("customers", [])
+        ]
         return result
 
     def _filter(self, collection: str) -> dict:

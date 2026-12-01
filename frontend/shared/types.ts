@@ -258,6 +258,39 @@ export interface MonthlyAdjustmentRecord {
   reason: string;
 }
 
+export interface StockReceipt {
+  id: string;
+  itemId: string;
+  nameTe: string;
+  unit: Unit;
+  qty: number;
+  amountPaise: number;
+  supplier?: string;
+  note?: string;
+  dateISO: string;
+  createdAt: string;
+}
+
+export interface InventoryRow extends Item {
+  purchasedQty: number;
+  purchasedAmountPaise: number;
+  stockValuePaise: number;
+}
+
+export interface InventoryOverview {
+  items: InventoryRow[];
+  receipts: StockReceipt[];
+  totals: {
+    itemCount: number;
+    trackedItemCount: number;
+    outOfStockCount: number;
+    lowStockCount: number;
+    stockValuePaise: number;
+    purchasedAmountPaise: number;
+    receiptCount: number;
+  };
+}
+
 export interface SalesAnalytics {
   month: string;
   fromISO: string;
@@ -278,6 +311,8 @@ export interface SalesAnalytics {
   lowStockCount: number;
   lowStockItems: StockAlert[];
   inventoryValuePaise: number;
+  taxPaise: number;
+  customers: { customerId: string | null; customerName: string; salesPaise: number; invoiceCount: number }[];
   daily: { date: string; salesPaise: number; invoiceCount: number }[];
   products: { itemId: string; nameTe: string; unit: Unit; quantity: number; salesPaise: number; stockTracked: boolean; currentStockQty: number | null }[];
 }

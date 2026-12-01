@@ -10,6 +10,7 @@ from ..ledger import build_customer_ledger, balances_for, local_day, overdue_day
 from ..models import TAX_RATES, UNITS, CustomerIn, CustomerPatch, ItemIn, ItemPatch
 from ..money import round_quantity
 from ..services.billing import inventory_rows, store
+from ..telugu import suggest_aliases
 
 router = APIRouter(prefix="/api", tags=["catalog"])
 
@@ -29,7 +30,9 @@ def create_item(payload: ItemIn):
         raise HTTPException(status_code=422, detail="పన్ను రేటు తప్పు")
     doc = {"id": new_id(), **payload.model_dump(by_alias=True)}
     doc["nameTe"] = payload.name_te.strip()
-    doc["aliases"] = [alias for alias in doc.get("aliases", []) if alias]
+    doc["aliases"] = suggest_aliases(
+        doc["nameTe"], doc.get("nameEn") or "", [alias for alias in doc.get("aliases", []) if alias]
+    )
     doc["stockTracked"] = payload.stock_qty is not None
     doc["stockQty"] = round_quantity(payload.stock_qty or 0)
     doc["stockCountedAt"] = now_iso() if payload.stock_qty is not None else None
