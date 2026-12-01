@@ -86,6 +86,7 @@ export interface Payment {
   amountPaise: number;
   mode: 'cash' | 'upi' | 'other';
   note?: string;
+  balanceAfterPaise?: number;
   dateISO: string;
   createdAt: string;
 }

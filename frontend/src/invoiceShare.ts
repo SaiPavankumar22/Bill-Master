@@ -1,11 +1,18 @@
-import type { Customer, Invoice, Shop } from '../shared/types';
+import type { Customer, Invoice, LedgerEntry, Shop } from '../shared/types';
+import { billDate } from './billDate';
 import { shareFile } from './shareFile';
 
 const money = (paise: number) => new Intl.NumberFormat('te-IN', {
   style: 'currency', currency: 'INR', maximumFractionDigits: 2,
 }).format((paise || 0) / 100);
 
-const dateLabel = (iso: string) => new Date(iso).toLocaleDateString('te-IN', { timeZone: 'Asia/Kolkata' });
+/** Shop name, address and phone, as every shared message prints them. */
+const shopLines = (shop: Shop | undefined) => [
+  shop?.name || 'బిల్ మాస్టర్',
+  shop?.address || '',
+  shop?.phone ? `ఫోన్ ${shop.phone}` : '',
+  shop?.gstin ? `GSTIN ${shop.gstin}` : '',
+].filter(Boolean);
 
 /** The message body shared by the text, image and PDF actions. */
 export function invoiceShareText(
@@ -18,8 +25,8 @@ export function invoiceShareText(
   const before = invoice.balanceBeforePaise
     ?? (invoice.paymentMode === 'udhar' ? after - invoice.totalPaise : after);
   return [
-    `${shop?.name || 'బిల్ మాస్టర్'}${shop?.gstin ? `\nGSTIN ${shop.gstin}` : ''}`,
-    `తేదీ ${dateLabel(invoice.dateISO)}`,
+    ...shopLines(shop),
+    `తేదీ ${billDate(invoice.dateISO)}`,
     `బిల్లు ${invoice.number}`,
     ...invoice.lines.map(line => `${line.nameTe} ${line.qty} × ${money(line.unitPricePaise)} = ${money(line.grossPaise)}`),
     `పన్ను ${money(invoice.taxPaise)}`,
@@ -27,6 +34,27 @@ export function invoiceShareText(
     ...(invoice.paymentMode === 'udhar'
       ? [`పాత బాకీ ${money(before)}`, `కొత్త బాకీ ${money(after)}`]
       : []),
+  ].join('\n');
+}
+
+/** A customer's remaining balance, with their last few payments. */
+export function balanceShareText(
+  shop: Shop | undefined,
+  customerName: string,
+  balancePaise: number,
+  entries: LedgerEntry[] = [],
+): string {
+  const paid = entries.filter(entry => entry.kind === 'payment').slice(0, 5);
+  const status = balancePaise > 0
+    ? `మీరు ఇవ్వాల్సిన బాకీ ${money(balancePaise)}`
+    : balancePaise < 0
+      ? `మీ ఖాతాలో ${money(-balancePaise)} అదనంగా ఉంది`
+      : 'మీ ఖాతాలో బాకీ లేదు. ధన్యవాదాలు.';
+  return [
+    ...shopLines(shop),
+    `నమస్కారం ${customerName} గారు,`,
+    status,
+    ...paid.map(entry => `${billDate(entry.dateISO)} న ${money(entry.creditPaise)} చెల్లించారు`),
   ].join('\n');
 }
 

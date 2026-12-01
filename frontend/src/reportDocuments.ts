@@ -1,4 +1,5 @@
 import type { Invoice, MonthlyReport, Shop } from '../shared/types';
+import { billDate } from './billDate';
 import { downloadPdfPages, pdfFileFromPages } from './pdf';
 
 const CURRENCY = new Intl.NumberFormat('en-IN', {
@@ -13,9 +14,6 @@ const escapeHtml = (value: unknown) => String(value ?? '')
   .replaceAll('"', '&quot;')
   .replaceAll("'", '&#039;');
 
-const dateLabel = (iso: string) => new Date(iso).toLocaleDateString('en-IN', {
-  day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata',
-});
 const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', {
   hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata',
 });
@@ -206,7 +204,7 @@ export async function invoicePdfFile(invoice: Invoice, shop: Shop, en: boolean):
     ? `${label.oldBalance} ${escapeHtml(money(before))} · ${label.newBalance} <b>${escapeHtml(money(after))}</b>`
     : label.paid;
   const body = `
-    <div class="bm-pdf-lead"><div><h1>${label.invoice} ${escapeHtml(invoice.number)}</h1><p>${escapeHtml(dateLabel(invoice.dateISO))} · ${escapeHtml(timeLabel(invoice.dateISO))}</p></div><span class="bm-pdf-badge">${invoice.paymentMode === 'udhar' ? label.udhar : label.cash}</span></div>
+    <div class="bm-pdf-lead"><div><h1>${label.invoice} ${escapeHtml(invoice.number)}</h1><p>${escapeHtml(billDate(invoice.dateISO))} · ${escapeHtml(timeLabel(invoice.dateISO))}</p></div><span class="bm-pdf-badge">${invoice.paymentMode === 'udhar' ? label.udhar : label.cash}</span></div>
     ${metricCards([
       { label: label.customer, value: invoice.customerName },
       { label: label.gst, value: money(invoice.taxPaise) },
@@ -285,7 +283,7 @@ export async function downloadMonthlyReportPdf(
     <div class="bm-pdf-lead"><div><h1>${en ? 'Payments, purchases & adjustments' : 'చెల్లింపులు, కొనుగోళ్లు & సర్దుబాట్లు'}</h1><p>${escapeHtml(monthLabel(report.month, en))}${index ? ` · ${en ? 'continued' : 'కొనసాగింపు'}` : ''}</p></div><span class="bm-pdf-badge">${activity.length} ${en ? 'entries' : 'ఎంట్రీలు'}</span></div>
     ${table(
       [en ? 'Type' : 'రకం', en ? 'Date' : 'తేదీ', en ? 'Reference' : 'సూచన', en ? 'Details' : 'వివరాలు', en ? 'Amount' : 'మొత్తం'],
-      records.map(row => `<tr><td>${escapeHtml(row.kind)}</td><td>${escapeHtml(dateLabel(row.date))}</td><td>${escapeHtml(row.reference)}</td><td class="muted">${escapeHtml(row.detail)}</td><td class="num strong">${escapeHtml(money(row.amount))}</td></tr>`).join(''),
+      records.map(row => `<tr><td>${escapeHtml(row.kind)}</td><td>${escapeHtml(billDate(row.date))}</td><td>${escapeHtml(row.reference)}</td><td class="muted">${escapeHtml(row.detail)}</td><td class="num strong">${escapeHtml(money(row.amount))}</td></tr>`).join(''),
       'compact',
     )}`);
 
@@ -306,7 +304,7 @@ export async function downloadMonthlyReportPdf(
 function invoiceTableFromRecords(records: MonthlyReport['invoiceRecords'], en: boolean): string {
   const rows = records.map(invoice => `
     <tr>
-      <td>${escapeHtml(dateLabel(invoice.dateISO))}</td>
+      <td>${escapeHtml(billDate(invoice.dateISO))}</td>
       <td class="strong">${escapeHtml(invoice.number)}</td>
       <td>${escapeHtml(invoice.customerName)}</td>
       <td>${invoice.paymentMode === 'udhar' ? (en ? 'Udhar' : 'బాకీ') : (en ? 'Cash' : 'నగదు')}</td>

@@ -1,4 +1,5 @@
 import type { Invoice, Shop } from '../shared/types';
+import { billDate } from './billDate';
 
 const WIDTH = 1080;
 const MARGIN = 72;
@@ -16,9 +17,7 @@ const rupees = (paise: number) => `₹${new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 2,
 }).format((paise || 0) / 100)}`;
 
-const dateLabel = (iso: string) => new Date(iso).toLocaleDateString('en-IN', {
-  day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata',
-});
+
 
 const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', {
   hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata',
@@ -106,7 +105,7 @@ export async function invoiceImageFile(invoice: Invoice, shop: Shop): Promise<Fi
   ctx.fillText(invoice.number, WIDTH - MARGIN, 128);
   ctx.fillStyle = '#d8d4ef';
   ctx.font = '500 19px Manrope, "Noto Sans Telugu", sans-serif';
-  ctx.fillText(`${dateLabel(invoice.dateISO)} · ${timeLabel(invoice.dateISO)}`, WIDTH - MARGIN, 158);
+  ctx.fillText(`${billDate(invoice.dateISO)} · ${timeLabel(invoice.dateISO)}`, WIDTH - MARGIN, 158);
   ctx.fillStyle = invoice.paymentMode === 'udhar' ? '#ffd98b' : '#a8e6d2';
   ctx.font = '700 19px Manrope, sans-serif';
   ctx.fillText(invoice.status === 'void' ? 'VOID' : invoice.paymentMode === 'udhar' ? 'UDHAR / CREDIT' : 'CASH / PAID', WIDTH - MARGIN, 190);
@@ -259,7 +258,7 @@ export async function invoiceImageFile(invoice: Invoice, shop: Shop): Promise<Fi
   );
   ctx.fillStyle = '#b4b3c1';
   ctx.font = '500 15px Manrope, sans-serif';
-  ctx.fillText(`${invoice.number} · ${dateLabel(invoice.dateISO)}`, WIDTH / 2, height - 52);
+  ctx.fillText(`${invoice.number} · ${billDate(invoice.dateISO)}`, WIDTH / 2, height - 52);
 
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(value => (value ? resolve(value) : reject(new Error('Invoice image could not be created'))), 'image/jpeg', 0.94);
