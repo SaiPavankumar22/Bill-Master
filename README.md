@@ -4,6 +4,8 @@
 
 This repository contains a working prototype, not a deployed or production-certified accounting service. The interface is primarily Telugu, has an English demo toggle, and supports typed input and sample utterances when browser speech recognition is unavailable. The backend is **FastAPI (Python)**. The frontend is **React + TypeScript + Vite**. The app can be deployed as a single Docker container. Bun is not required; JavaScript package scripts use Node.js/npm.
 
+[Watch the final product demo video](submission/Bill-Master-HyperFrames-Animated-Explainer-Story-16x9.mp4)
+
 ## What the app currently does
 
 - The legacy demo owner has a 15-item grocery catalog and four sample customers. New public accounts start with a blank shop profile, catalog, customer list, and balances. Catalog entries include unit price, unit, and GST rate; add/edit item and customer forms are available, and customer records include a phone number and opening balance.

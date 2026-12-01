@@ -10,3 +10,10 @@ status.md
 __pycache__/
 *.py[cod]
 .preview/
+demo/
+
+# Submission exports: keep only the final video and text-only pitch deck tracked.
+submission/*
+!submission/
+!submission/Bill-Master-HyperFrames-Animated-Explainer-Story-16x9.mp4
+!submission/Bill-Master-Pitch-Deck-Text-Only.pdf

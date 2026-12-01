@@ -9,6 +9,7 @@
     "dev:api": "python -m uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 3001",
     "dev:web": "vite --config frontend/vite.config.ts",
     "build": "vite --config frontend/vite.config.ts build",
+    "heroku-postbuild": "npm run build",
     "typecheck": "tsc --noEmit -p frontend/tsconfig.json",
     "check:parse": "python scripts/check_parse.py",
     "check:api": "python scripts/check_api.py",
@@ -24,6 +25,8 @@
     "check:account": "node --experimental-strip-types scripts/check_account_requests.ts"
   },
   "dependencies": {
+    "html2canvas": "^1.4.1",
+    "jspdf": "^4.2.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

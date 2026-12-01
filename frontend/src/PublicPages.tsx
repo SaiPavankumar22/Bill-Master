@@ -59,6 +59,26 @@ export function LandingPage({ authed, en, theme, onToggleLanguage, onToggleTheme
   </div>;
 }
 
+function PasswordField({ id, label, value, onChange, autoComplete, placeholder, minLength, en }: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  autoComplete: string;
+  placeholder: string;
+  minLength?: number;
+  en: boolean;
+}) {
+  const [visible, setVisible] = useState(false);
+  const toggleLabel = visible ? (en ? 'Hide password' : 'పాస్‌వర్డ్ దాచండి') : (en ? 'Show password' : 'పాస్‌వర్డ్ చూపండి');
+  return <div className="auth-field"><label htmlFor={id}>{label}</label><span className="password-input">
+    <input id={id} type={visible ? 'text' : 'password'} autoComplete={autoComplete} value={value} onChange={event => onChange(event.target.value)} placeholder={placeholder} minLength={minLength} required />
+    <button type="button" className="password-toggle" aria-label={toggleLabel} title={toggleLabel} aria-pressed={visible} onClick={() => setVisible(current => !current)}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" /><circle cx="12" cy="12" r="2.5" />{visible && <path d="m4 4 16 16" />}</svg>
+    </button>
+  </span></div>;
+}
+
 export function AuthScreen({ mode, checking, legacyLoginAvailable, en, theme, onToggleLanguage, onToggleTheme, onAuthenticate, onNavigate }: {
   mode: 'login' | 'signup';
   checking: boolean;
@@ -92,8 +112,8 @@ export function AuthScreen({ mode, checking, legacyLoginAvailable, en, theme, on
       <p className="auth-subtitle">{signup ? 'ఇమెయిల్, పాస్‌వర్డ్‌తో మీ సొంత దుకాణం ఖాతాను సృష్టించండి.' : 'కొత్త బిల్లు, బాకీ, ఈరోజు అమ్మకాలు మీ కోసం వేచి ఉన్నాయి.'}</p>
       {checking ? <p className="auth-state" role="status">ఖాతా స్థితిని తనిఖీ చేస్తోంది…</p> : <form onSubmit={submit}>
         <label htmlFor="owner-email">{!signup && legacyLoginAvailable ? 'ఇమెయిల్ (పాత CLI ఖాతాకు ఖాళీగా ఉంచవచ్చు)' : 'ఇమెయిల్'}<input id="owner-email" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" required={needsEmail} /></label>
-        <label htmlFor="owner-password">పాస్‌వర్డ్<input id="owner-password" type="password" autoComplete={signup ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} placeholder={signup ? 'కనీసం 8 అక్షరాలు' : 'మీ పాస్‌వర్డ్'} minLength={signup ? 8 : undefined} required /></label>
-        {signup && <label htmlFor="confirm-password">పాస్‌వర్డ్ మళ్లీ రాయండి<input id="confirm-password" type="password" autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} placeholder="అదే పాస్‌వర్డ్" minLength={8} required /></label>}
+        <PasswordField id="owner-password" label="పాస్‌వర్డ్" value={password} onChange={setPassword} autoComplete={signup ? 'new-password' : 'current-password'} placeholder={signup ? 'కనీసం 8 అక్షరాలు' : 'మీ పాస్‌వర్డ్'} minLength={signup ? 8 : undefined} en={en} />
+        {signup && <PasswordField id="confirm-password" label="పాస్‌వర్డ్ మళ్లీ రాయండి" value={confirm} onChange={setConfirm} autoComplete="new-password" placeholder="అదే పాస్‌వర్డ్" minLength={8} en={en} />}
         {error && <p className="auth-error" role="alert">{error}</p>}
         <button className="public-button full" type="submit" disabled={busy || !password || (needsEmail && !email) || (signup && !confirm)}>{busy ? 'తనిఖీ చేస్తోంది…' : signup ? 'ఖాతా సృష్టించి ప్రారంభించండి' : 'లాగిన్ చేయండి'}</button>
       </form>}
