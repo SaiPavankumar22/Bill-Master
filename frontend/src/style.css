@@ -1985,3 +1985,73 @@ button:disabled {
         text-align: left;
     }
 }
+
+/* --- Bill sharing from a sale, ledger close and money given --- */
+.sales-detail-share {
+    display: grid;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+}
+.sales-detail-share > b {
+    color: var(--deep);
+    font-size: 14px;
+}
+.sales-detail-share small {
+    color: var(--muted);
+}
+.sales-detail-share .share-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.sales-detail-share .share-actions button {
+    min-height: 38px;
+    padding: 7px 14px;
+}
+.ledger-close {
+    width: 34px;
+    height: 34px;
+    flex: 0 0 34px;
+    margin-left: auto;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--muted);
+    font: inherit;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+}
+.ledger-close:hover {
+    border-color: var(--deep);
+    color: var(--deep);
+}
+.ledger-share {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+.ledger-share button {
+    flex: 1 1 190px;
+}
+.ledger-debt {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--subtle);
+}
+.ledger-debt summary {
+    color: var(--deep);
+    font-weight: 700;
+    cursor: pointer;
+}
+.ledger-debt .payment-form {
+    margin-top: 10px;
+}
+.ledger-debt small {
+    display: block;
+    margin-top: 8px;
+}

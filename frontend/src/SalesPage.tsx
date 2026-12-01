@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Invoice, Payment, Shop } from '../shared/types';
+import type { Customer, Invoice, Payment, Shop } from '../shared/types';
 import { billDate } from './billDate';
-import { downloadDailySalesPdf } from './reportDocuments';
+import { invoiceImageFile } from './invoiceImage';
+import { invoiceShareText, shareInvoiceFile, whatsappUrl } from './invoiceShare';
+import { downloadDailySalesPdf, invoicePdfFile } from './reportDocuments';
 
 const money = (paise: number) => new Intl.NumberFormat('te-IN', {
   style: 'currency', currency: 'INR', maximumFractionDigits: 2,
@@ -35,11 +37,13 @@ const modeLabel = (mode: Payment['mode'], en: boolean) => mode === 'upi'
 type Props = {
   en: boolean;
   shop: Shop | null;
+  customers: Customer[];
+  balances: Record<string, number>;
   loadInvoices: () => Promise<Invoice[]>;
   loadPayments: () => Promise<Payment[]>;
 };
 
-export default function SalesPage({ en, shop, loadInvoices, loadPayments }: Props) {
+export default function SalesPage({ en, shop, customers, balances, loadInvoices, loadPayments }: Props) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [view, setView] = useState<'sales' | 'collections'>('sales');
@@ -49,6 +53,8 @@ export default function SalesPage({ en, shop, loadInvoices, loadPayments }: Prop
   const [date, setDate] = useState('');
   const [search, setSearch] = useState('');
   const [downloadingDate, setDownloadingDate] = useState('');
+  const [sharing, setSharing] = useState('');
+  const [shareError, setShareError] = useState('');
 
   const t = (te: string, english: string) => en ? english : te;
   const today = todayInIndia();
@@ -154,6 +160,36 @@ export default function SalesPage({ en, shop, loadInvoices, loadPayments }: Prop
 
   const shopLine = [shop?.address, shop?.phone, shop?.gstin ? `GSTIN ${shop.gstin}` : ''].filter(Boolean).join(' · ');
 
+  const customerFor = (invoice: Invoice) => customers.find(customer => customer.id === invoice.customerId) || null;
+  const billText = (invoice: Invoice) => invoiceShareText(invoice, shop || undefined, customerFor(invoice), balances);
+
+  const shareBillText = (invoice: Invoice) => {
+    if (!window.confirm(t('ఈ బిల్లు WhatsApp లో పంపాలా?', 'Send this bill on WhatsApp?'))) return;
+    window.open(whatsappUrl(customerFor(invoice), billText(invoice)), '_blank');
+  };
+
+  const shareBillFile = async (invoice: Invoice, kind: 'image' | 'pdf') => {
+    const question = kind === 'image'
+      ? t('ఈ బిల్లు ఇమేజ్ రూపంలో WhatsApp లో పంపాలా?', 'Send this bill as an image on WhatsApp?')
+      : t('ఈ బిల్లు PDF రూపంలో WhatsApp లో పంపాలా?', 'Send this bill as a PDF on WhatsApp?');
+    if (!window.confirm(question)) return;
+    setSharing(`${invoice.id}-${kind}`);
+    setShareError('');
+    try {
+      const billShop = shop || { name: 'Bill Master' };
+      const file = kind === 'image'
+        ? await invoiceImageFile(invoice, billShop)
+        : await invoicePdfFile(invoice, billShop, en);
+      await shareInvoiceFile(file, invoice, customerFor(invoice), billText(invoice));
+    } catch (reason) {
+      setShareError(reason instanceof Error
+        ? reason.message
+        : t('బిల్లు ఫైల్ తయారు చేయలేకపోయాం', 'Could not create the bill file'));
+    } finally {
+      setSharing('');
+    }
+  };
+
   const detail = (invoice: Invoice) => {
     const before = invoice.balanceBeforePaise ?? 0;
     const after = invoice.balanceAfterPaise ?? (invoice.paymentMode === 'udhar' ? before + invoice.totalPaise : before);
@@ -205,6 +241,22 @@ export default function SalesPage({ en, shop, loadInvoices, loadPayments }: Prop
           )}
         </div>
         {invoice.status === 'void' && <p className="sales-note">{t('ఈ బిల్లు రద్దు చేయబడింది.', 'This bill was voided.')}</p>}
+        <div className="sales-detail-share">
+          <b>{t('ఈ బిల్లును కస్టమర్‌కు పంపండి', 'Send this bill to the customer')}</b>
+          <div className="share-actions">
+            <button className="wa" onClick={() => shareBillText(invoice)}>{t('వచనం పంపండి', 'Send text')}</button>
+            <button className="wa wa-image" disabled={Boolean(sharing)} onClick={() => { void shareBillFile(invoice, 'image'); }}>
+              {sharing === `${invoice.id}-image` ? t('ఫైల్ తయారవుతోంది…', 'Preparing file…') : t('ఇమేజ్ పంపండి', 'Send image')}
+            </button>
+            <button className="wa wa-pdf" disabled={Boolean(sharing)} onClick={() => { void shareBillFile(invoice, 'pdf'); }}>
+              {sharing === `${invoice.id}-pdf` ? t('ఫైల్ తయారవుతోంది…', 'Preparing file…') : t('PDF పంపండి', 'Send PDF')}
+            </button>
+          </div>
+          {customerFor(invoice) && !customerFor(invoice)?.phone && (
+            <small>{t('ఫోన్ నంబర్ లేదు — WhatsApp లో సంప్రదింపు ఎంచుకోండి.', 'No phone number saved — pick a contact in WhatsApp.')}</small>
+          )}
+          {shareError && <p className="sales-error" role="alert">{shareError}</p>}
+        </div>
       </div>
     );
   };

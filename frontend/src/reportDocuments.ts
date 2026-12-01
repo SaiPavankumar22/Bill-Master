@@ -1,4 +1,4 @@
-import type { Invoice, MonthlyReport, Shop } from '../shared/types';
+import type { Invoice, LedgerEntry, MonthlyReport, Shop } from '../shared/types';
 import { billDate } from './billDate';
 import { downloadPdfPages, pdfFileFromPages } from './pdf';
 
@@ -219,6 +219,49 @@ export async function invoicePdfFile(invoice: Invoice, shop: Shop, en: boolean):
   const page = pageFrame(shop, label.invoice, invoice.number, body, 1, 1, en);
   const safeNumber = invoice.number.replace(/[^A-Za-z0-9]+/g, '-');
   return pdfFileFromPages([page], `invoice-${safeNumber}.pdf`, PDF_CSS);
+}
+
+/** A customer's balance statement, shareable on WhatsApp as a PDF. */
+export async function balancePdfFile(
+  shop: Shop,
+  customerName: string,
+  balancePaise: number,
+  entries: LedgerEntry[],
+  en: boolean,
+): Promise<File> {
+  const label = {
+    title: en ? 'Balance statement' : 'బాకీ వివరాలు',
+    customer: en ? 'Customer' : 'కస్టమర్',
+    balance: en ? 'Balance' : 'బాకీ',
+    status: balancePaise > 0
+      ? (en ? 'Balance due' : 'మీరు ఇవ్వాల్సిన బాకీ')
+      : balancePaise < 0
+        ? (en ? 'Extra paid, kept as advance' : 'అదనంగా చెల్లించారు; అడ్వాన్స్‌గా ఉంది')
+        : (en ? 'No balance due' : 'బాకీ లేదు'),
+    payments: en ? 'Payments received' : 'అందిన చెల్లింపులు',
+    date: en ? 'Date' : 'తేదీ',
+    paid: en ? 'Paid' : 'చెల్లించినది',
+    after: en ? 'Balance after' : 'తర్వాత బాకీ',
+  };
+  const paidEntries = entries.filter(entry => entry.kind === 'payment').slice(0, 20);
+  const rows = paidEntries.map(entry => `
+    <tr>
+      <td>${escapeHtml(billDate(entry.dateISO))}</td>
+      <td class="num">${escapeHtml(money(entry.creditPaise || entry.amountPaise || 0))}</td>
+      <td class="num strong">${escapeHtml(money(entry.balancePaise))}</td>
+    </tr>`).join('');
+  const body = `
+    <div class="bm-pdf-lead"><div><h1>${label.title}</h1><p>${escapeHtml(customerName)} · ${escapeHtml(billDate(new Date().toISOString()))}</p></div><span class="bm-pdf-badge">${escapeHtml(label.status)}</span></div>
+    ${metricCards([
+      { label: label.customer, value: customerName },
+      { label: label.balance, value: money(balancePaise) },
+    ])}
+    <div class="bm-pdf-section"><h2>${label.payments}</h2><span>${paidEntries.length}</span></div>
+    ${table([label.date, label.paid, label.after], rows)}
+    <div class="bm-pdf-note">${escapeHtml(label.status)} · ${escapeHtml(shop.name || 'Bill Master')}</div>`;
+  const page = pageFrame(shop, label.title, customerName, body, 1, 1, en);
+  const safeName = customerName.replace(/[^A-Za-z0-9\u0C00-\u0C7F]+/g, '-').replace(/^-|-$/g, '') || 'customer';
+  return pdfFileFromPages([page], `balance-${safeName}.pdf`, PDF_CSS);
 }
 
 export async function downloadMonthlyReportPdf(

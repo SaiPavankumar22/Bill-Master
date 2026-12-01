@@ -1,4 +1,4 @@
-import type { Invoice, Shop } from '../shared/types';
+import type { Invoice, LedgerEntry, Shop } from '../shared/types';
 import { billDate } from './billDate';
 
 const WIDTH = 1080;
@@ -265,4 +265,169 @@ export async function invoiceImageFile(invoice: Invoice, shop: Shop): Promise<Fi
   });
   const safeNumber = invoice.number.replace(/[^A-Za-z0-9]+/g, '-');
   return new File([blob], `invoice-${safeNumber}.jpg`, { type: 'image/jpeg' });
+}
+
+/** A customer's balance statement, shareable on WhatsApp as an image. */
+export async function balanceImageFile(
+  shop: Shop,
+  customerName: string,
+  balancePaise: number,
+  entries: LedgerEntry[] = [],
+): Promise<File> {
+  await document.fonts.ready;
+  const paid = entries.filter(entry => entry.kind === 'payment').slice(0, 8);
+  const height = Math.max(1080, 720 + Math.max(1, paid.length) * 64);
+  const canvas = document.createElement('canvas');
+  canvas.width = WIDTH;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Balance image could not be created');
+
+  const ink = '#1f2434';
+  const muted = '#696f80';
+  const deep = '#2d276c';
+  const gold = '#f4c95d';
+  const line = '#e2e3eb';
+  const soft = '#f6f5fb';
+  const teal = '#197455';
+
+  ctx.fillStyle = '#f2f0f8';
+  ctx.fillRect(0, 0, WIDTH, height);
+  ctx.fillStyle = '#ffffff';
+  rounded(ctx, 28, 28, WIDTH - 56, height - 56, 28);
+  ctx.fill();
+
+  // Shop header
+  ctx.fillStyle = deep;
+  ctx.fillRect(28, 28, WIDTH - 56, 232);
+  ctx.fillStyle = gold;
+  ctx.fillRect(28, 28, WIDTH - 56, 9);
+  ctx.fillStyle = '#ffffff';
+  rounded(ctx, MARGIN, 65, 70, 70, 18);
+  ctx.fill();
+  ctx.fillStyle = deep;
+  ctx.font = '800 44px "Noto Sans Telugu", Manrope, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('బి', MARGIN + 35, 116);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 38px "Noto Sans Telugu", Manrope, sans-serif';
+  ctx.fillText(fitText(ctx, shop.name || 'Bill Master', 500), MARGIN + 94, 101);
+  ctx.fillStyle = '#d8d4ef';
+  ctx.font = '500 21px Manrope, "Noto Sans Telugu", sans-serif';
+  const shopLine = [
+    shop.phone ? `Ph ${shop.phone}` : '',
+    shop.gstin ? `GSTIN ${shop.gstin}` : '',
+  ].filter(Boolean).join('  ·  ');
+  if (shopLine) ctx.fillText(fitText(ctx, shopLine, 510), MARGIN + 94, 134);
+  if (shop.address) {
+    ctx.font = '500 19px Manrope, "Noto Sans Telugu", sans-serif';
+    ctx.fillStyle = '#bfbadf';
+    ctx.fillText(fitText(ctx, shop.address, 520), MARGIN + 94, 165);
+  }
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = gold;
+  ctx.font = '800 30px Manrope, sans-serif';
+  ctx.fillText('BALANCE', WIDTH - MARGIN, 96);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '600 22px "Noto Sans Telugu", Manrope, sans-serif';
+  ctx.fillText('బాకీ వివరాలు', WIDTH - MARGIN, 132);
+  ctx.fillStyle = '#d8d4ef';
+  ctx.font = '500 19px Manrope, sans-serif';
+  ctx.fillText(billDate(new Date().toISOString()), WIDTH - MARGIN, 164);
+
+  // Customer and balance panel
+  ctx.textAlign = 'left';
+  ctx.fillStyle = muted;
+  ctx.font = '700 16px Manrope, sans-serif';
+  ctx.fillText('CUSTOMER', MARGIN, 312);
+  ctx.fillStyle = ink;
+  ctx.font = '800 32px "Noto Sans Telugu", Manrope, sans-serif';
+  ctx.fillText(fitText(ctx, customerName || 'Customer', CONTENT_WIDTH - 400), MARGIN, 352);
+
+  rounded(ctx, WIDTH - 420, 292, 348, 140, 16);
+  ctx.fillStyle = balancePaise > 0 ? '#fff7e3' : '#eef8f3';
+  ctx.fill();
+  ctx.fillStyle = balancePaise > 0 ? '#a26800' : teal;
+  ctx.font = '800 17px Manrope, sans-serif';
+  ctx.fillText(
+    balancePaise > 0 ? 'BALANCE DUE' : balancePaise < 0 ? 'ADVANCE WITH SHOP' : 'NO BALANCE',
+    WIDTH - 398,
+    328,
+  );
+  ctx.fillStyle = balancePaise > 0 ? '#8c5900' : deep;
+  ctx.font = '800 38px Manrope, sans-serif';
+  ctx.fillText(rupees(Math.abs(balancePaise)), WIDTH - 398, 380);
+  ctx.fillStyle = muted;
+  ctx.font = '500 17px "Noto Sans Telugu", Manrope, sans-serif';
+  ctx.fillText(
+    balancePaise > 0 ? 'మీరు ఇవ్వాల్సిన బాకీ' : balancePaise < 0 ? 'మీ ఖాతాలో అదనంగా ఉంది' : 'బాకీ లేదు',
+    WIDTH - 398,
+    410,
+  );
+
+  // Payments list
+  const tableY = 470;
+  const rowH = 64;
+  const headerH = 52;
+  ctx.fillStyle = deep;
+  ctx.fillRect(MARGIN, tableY, CONTENT_WIDTH, headerH);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 17px Manrope, sans-serif';
+  ctx.fillText('DATE / తేదీ', MARGIN + 18, tableY + 34);
+  ctx.textAlign = 'right';
+  ctx.fillText('PAID / చెల్లించినది', WIDTH - MARGIN - 240, tableY + 34);
+  ctx.fillText('BALANCE / బాకీ', WIDTH - MARGIN - 18, tableY + 34);
+
+  paid.forEach((entry, index) => {
+    const y = tableY + headerH + index * rowH;
+    if (index % 2 === 1) {
+      ctx.fillStyle = '#faf9fd';
+      ctx.fillRect(MARGIN, y, CONTENT_WIDTH, rowH);
+    }
+    ctx.textAlign = 'left';
+    ctx.fillStyle = ink;
+    ctx.font = '600 22px Manrope, sans-serif';
+    ctx.fillText(billDate(entry.dateISO), MARGIN + 18, y + 38);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = teal;
+    ctx.font = '700 22px Manrope, sans-serif';
+    ctx.fillText(rupees(entry.creditPaise || entry.amountPaise || 0), WIDTH - MARGIN - 240, y + 38);
+    ctx.fillStyle = ink;
+    ctx.font = '600 21px Manrope, sans-serif';
+    ctx.fillText(rupees(entry.balancePaise), WIDTH - MARGIN - 18, y + 38);
+    ctx.strokeStyle = line;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(MARGIN, y + rowH);
+    ctx.lineTo(WIDTH - MARGIN, y + rowH);
+    ctx.stroke();
+  });
+
+  if (!paid.length) {
+    rounded(ctx, MARGIN, tableY + headerH + 20, CONTENT_WIDTH, 80, 14);
+    ctx.fillStyle = soft;
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = muted;
+    ctx.font = '500 21px "Noto Sans Telugu", Manrope, sans-serif';
+    ctx.fillText('ఇంకా చెల్లింపులు నమోదు కాలేదు', WIDTH / 2, tableY + headerH + 68);
+    ctx.textAlign = 'left';
+  }
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = muted;
+  ctx.font = '500 17px Manrope, "Noto Sans Telugu", sans-serif';
+  ctx.fillText(
+    fitText(ctx, `Thank you · ${shop.name || 'Bill Master'} · Balance statement from Bill Master`, CONTENT_WIDTH),
+    WIDTH / 2,
+    height - 72,
+  );
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(value => (value ? resolve(value) : reject(new Error('Balance image could not be created'))), 'image/jpeg', 0.94);
+  });
+  const safeName = customerName.replace(/[^A-Za-z0-9\u0C00-\u0C7F]+/g, '-').replace(/^-|-$/g, '') || 'customer';
+  return new File([blob], `balance-${safeName}.jpg`, { type: 'image/jpeg' });
 }

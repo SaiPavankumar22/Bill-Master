@@ -67,13 +67,13 @@ export function whatsappUrl(customer: Customer | null | undefined, text: string)
 }
 
 /** Share the file, or download it and open WhatsApp so it can be attached. */
-export async function shareInvoiceFile(
+async function shareWithWhatsApp(
   file: File,
-  invoice: Invoice,
+  title: string,
   customer: Customer | null,
   text: string,
 ): Promise<'shared' | 'downloaded' | 'cancelled'> {
-  const result = await shareFile(file, `Bill ${invoice.number}`, text);
+  const result = await shareFile(file, title, text);
   if (result === 'downloaded') {
     window.open(
       whatsappUrl(customer, `${text}\n\n${file.name} డౌన్‌లోడ్ అయింది. దాన్ని WhatsApp లో జోడించండి.`),
@@ -82,3 +82,17 @@ export async function shareInvoiceFile(
   }
   return result;
 }
+
+export const shareInvoiceFile = (
+  file: File,
+  invoice: Invoice,
+  customer: Customer | null,
+  text: string,
+) => shareWithWhatsApp(file, `Bill ${invoice.number}`, customer, text);
+
+/** A balance statement image or PDF shared the same way. */
+export const shareBalanceFile = (
+  file: File,
+  customer: Customer | null,
+  text: string,
+) => shareWithWhatsApp(file, 'Balance statement', customer, text);

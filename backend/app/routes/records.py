@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Header, HTTPException
 
 from ..db import new_id, now_iso
-from ..models import PaymentIn, PurchaseIn
+from ..models import AdjustmentIn, PaymentIn, PurchaseIn
 from ..services.billing import all_balances, store
 
 router = APIRouter(prefix="/api", tags=["records"])
@@ -46,6 +46,29 @@ def create_payment(
 @router.get("/payments")
 def list_payments():
     return store().list_payments()
+
+
+@router.post("/adjustments")
+def create_adjustment(payload: AdjustmentIn):
+    """Record money the shop gave to a customer; it adds to what that customer owes."""
+    current = store()
+    customer = current.get_customer(payload.customer_id)
+    if not customer:
+        raise HTTPException(status_code=404, detail="కస్టమర్ కనబడలేదు")
+    if payload.delta_paise <= 0:
+        raise HTTPException(status_code=422, detail="మొత్తం కావాలి")
+    adjustment = current.add_adjustment(
+        {
+            "id": new_id(),
+            "customerId": customer["id"],
+            "refInvoiceId": None,
+            "deltaPaise": int(payload.delta_paise),
+            "reason": (payload.reason or "").strip() or "ఇచ్చిన అప్పు",
+            "dateISO": now_iso(),
+            "createdAt": now_iso(),
+        }
+    )
+    return {"adjustment": adjustment, "balanceAfterPaise": all_balances().get(customer["id"], 0)}
 
 
 @router.post("/purchases")

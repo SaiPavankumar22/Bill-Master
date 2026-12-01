@@ -94,6 +94,14 @@ class PurchaseIn(ApiModel):
     note: str | None = None
 
 
+class AdjustmentIn(ApiModel):
+    """Money the shop gave to a customer; a positive delta raises what they owe."""
+
+    customer_id: str
+    delta_paise: int
+    reason: str | None = None
+
+
 class StockPurchaseIn(ApiModel):
     """A received delivery for one catalog item; it raises that item's stock."""
 
