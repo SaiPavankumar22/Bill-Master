@@ -1,12 +1,20 @@
-# బిల్ మాస్టర్ · Bill Master
+# बिल मास्टर · Bill Master
 
-**Bill Master** is a mobile-first billing, customer credit (`బాకీ` / udhar) ledger, and tax-record keeping prototype for Telugu-speaking kirana and provision shop owners. It is designed for a phone-first workflow: speak a bill, review the parsed details, confirm it, keep the invoice digitally, and maintain customer balances without a paper notebook.
+> Voice-first billing, customer credit, inventory, and daily records for small Telugu-speaking shops.
 
-This repository contains a working prototype, not a deployed or production-certified accounting service. The interface is primarily Telugu, has an English demo toggle, and supports typed input and sample utterances when browser speech recognition is unavailable. The backend is **FastAPI (Python)**. The frontend is **React + TypeScript + Vite**. The app can be deployed as a single Docker container. Bun is not required; JavaScript package scripts use Node.js/npm.
+Bill Master helps a shopkeeper speak a sale, review what the voice agent understood, confirm it, and keep the resulting invoice, customer balance, and stock data in one place. It is designed for the real workflow of local shop owners who often manage customers, credit, bills, and stock from memory or paper notebooks.
 
-[Watch the final product demo video](submission/Bill-Master-HyperFrames-Animated-Explainer-Story-16x9.mp4)
+This repository contains a working prototype, not a deployed or production-certified accounting service. The UI is Telugu-first with an English demo toggle, while typed input and sample utterances remain available when browser speech recognition is unavailable.
 
-## What the app currently does
+## Product demo
+
+<a href="https://www.youtube.com/watch?v=MPHMaWBHSZU">
+  <img src="https://img.youtube.com/vi/MPHMaWBHSZU/maxresdefault.jpg" alt="Bill Master product demo — click to watch on YouTube" width="800">
+</a>
+
+**[Watch the demo on YouTube](https://www.youtube.com/watch?v=MPHMaWBHSZU)** · **[Download the final video](submission/Bill-Master-HyperFrames-Animated-Explainer-Story-16x9.mp4)** · **[Read the pitch deck](submission/Bill-Master-Pitch-Deck-Text-Only.pdf)**
+
+## Product capabilities
 
 - The legacy demo owner has a 15-item grocery catalog and four sample customers. New public accounts start with a blank shop profile, catalog, customer list, and balances. Catalog entries include unit price, unit, and GST rate; add/edit item and customer forms are available, and customer records include a phone number and opening balance.
 - Accepts a typed transcript, six built-in demo utterances, or a spoken clip: click the mic once to start and again to stop. Telugu speech-to-text uses Sarvam Saaras v4 when `SARVAM_API_KEY` is set, otherwise browser speech recognition (`te-IN`). Spoken replies use Sarvam Bulbul v3 WAV audio only, with a persistent on/off switch in Settings; without the Sarvam key they stay silent. Mixed Telugu, English grocery terms, and common udhar/baaki words are handled by the local rules parser; an optional Nebius structured-output parser can be enabled.
@@ -155,5 +163,6 @@ The migration only stamps records that have no shop id, refuses to run when reco
 
 Before calling the prototype fully accepted, configure test Atlas and Nebius credentials and verify real persistence, model responses, and fallback behavior. On an HTTPS deployment, use Android Chrome to grant microphone permission, click the mic to start and stop, and exercise Telugu/mixed-language speech, Sarvam spoken replies, the Settings voice switch, ambiguity choices, preview, confirmation, and saved invoice behavior. Check the app remains usable when speech recognition is unavailable by using typed and sample input. Use a test WhatsApp contact to check prefilled invoice and reminder links; sending a message must remain an intentional user action.
 
-The detailed staged plan, completed work, remaining acceptance items, risks, and next checkpoint are maintained in [status.md](status.md).
-# Bill-Master
+## Project scope
+
+Bill Master is intended for hackathon demonstration and continued product iteration. It should not be used as a production accounting or tax system without additional security, operational, provider, and real-device acceptance testing.
