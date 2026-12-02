@@ -49,6 +49,7 @@ def create_invoice(
             {
                 "itemId": item["id"],
                 "nameTe": item["nameTe"],
+                "nameEn": item.get("nameEn") or item["nameTe"],
                 "qty": qty,
                 "unit": item["unit"],
                 "unitPricePaise": item["pricePaise"],

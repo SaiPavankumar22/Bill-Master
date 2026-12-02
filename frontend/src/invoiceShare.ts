@@ -1,16 +1,16 @@
-import type { Customer, Invoice, LedgerEntry, Shop } from '../shared/types';
+import type { Customer, Item, Invoice, LedgerEntry, Shop } from '../shared/types';
 import { billDate } from './billDate';
 import { shareFile } from './shareFile';
 
-const money = (paise: number) => new Intl.NumberFormat('te-IN', {
+const currency = (paise: number, en: boolean) => new Intl.NumberFormat(en ? 'en-IN' : 'te-IN', {
   style: 'currency', currency: 'INR', maximumFractionDigits: 2,
 }).format((paise || 0) / 100);
 
 /** Shop name, address and phone, as every shared message prints them. */
-const shopLines = (shop: Shop | undefined) => [
-  shop?.name || 'బిల్ మాస్టర్',
+const shopLines = (shop: Shop | undefined, en: boolean) => [
+  shop?.name || (en ? 'Bill Master' : 'బిల్ మాస్టర్'),
   shop?.address || '',
-  shop?.phone ? `ఫోన్ ${shop.phone}` : '',
+  shop?.phone ? (en ? `Phone ${shop.phone}` : `ఫోన్ ${shop.phone}`) : '',
   shop?.gstin ? `GSTIN ${shop.gstin}` : '',
 ].filter(Boolean);
 
@@ -20,19 +20,28 @@ export function invoiceShareText(
   shop: Shop | undefined,
   customer?: Customer | null,
   balances: Record<string, number> = {},
+  en = false,
+  items: Item[] = [],
 ): string {
+  const money = (paise: number) => currency(paise, en);
   const after = invoice.balanceAfterPaise ?? (customer ? balances[customer.id] || 0 : 0);
   const before = invoice.balanceBeforePaise
     ?? (invoice.paymentMode === 'udhar' ? after - invoice.totalPaise : after);
   return [
-    ...shopLines(shop),
-    `తేదీ ${billDate(invoice.dateISO)}`,
-    `బిల్లు ${invoice.number}`,
-    ...invoice.lines.map(line => `${line.nameTe} ${line.qty} × ${money(line.unitPricePaise)} = ${money(line.grossPaise)}`),
-    `పన్ను ${money(invoice.taxPaise)}`,
-    `మొత్తం ${money(invoice.totalPaise)}`,
+    ...shopLines(shop, en),
+    en ? `Date ${billDate(invoice.dateISO)}` : `తేదీ ${billDate(invoice.dateISO)}`,
+    en ? `Bill ${invoice.number}` : `బిల్లు ${invoice.number}`,
+    ...invoice.lines.map(line => `${
+      en
+        ? items.find(row => row.id === line.itemId)?.nameEn || line.nameEn || line.nameTe
+        : line.nameTe
+    } ${line.qty} × ${money(line.unitPricePaise)} = ${money(line.grossPaise)}`),
+    en ? `GST ${money(invoice.taxPaise)}` : `పన్ను ${money(invoice.taxPaise)}`,
+    en ? `Total ${money(invoice.totalPaise)}` : `మొత్తం ${money(invoice.totalPaise)}`,
     ...(invoice.paymentMode === 'udhar'
-      ? [`పాత బాకీ ${money(before)}`, `కొత్త బాకీ ${money(after)}`]
+      ? (en
+        ? [`Old balance ${money(before)}`, `New balance ${money(after)}`]
+        : [`పాత బాకీ ${money(before)}`, `కొత్త బాకీ ${money(after)}`])
       : []),
   ].join('\n');
 }
@@ -43,18 +52,28 @@ export function balanceShareText(
   customerName: string,
   balancePaise: number,
   entries: LedgerEntry[] = [],
+  en = false,
 ): string {
+  const money = (paise: number) => currency(paise, en);
   const paid = entries.filter(entry => entry.kind === 'payment').slice(0, 5);
-  const status = balancePaise > 0
-    ? `మీరు ఇవ్వాల్సిన బాకీ ${money(balancePaise)}`
-    : balancePaise < 0
-      ? `మీ ఖాతాలో ${money(-balancePaise)} అదనంగా ఉంది`
-      : 'మీ ఖాతాలో బాకీ లేదు. ధన్యవాదాలు.';
+  const status = en
+    ? balancePaise > 0
+      ? `Balance to pay ${money(balancePaise)}`
+      : balancePaise < 0
+        ? `${money(-balancePaise)} extra is in your account`
+        : 'No balance due. Thank you.'
+    : balancePaise > 0
+      ? `మీరు ఇవ్వాల్సిన బాకీ ${money(balancePaise)}`
+      : balancePaise < 0
+        ? `మీ ఖాతాలో ${money(-balancePaise)} అదనంగా ఉంది`
+        : 'మీ ఖాతాలో బాకీ లేదు. ధన్యవాదాలు.';
   return [
-    ...shopLines(shop),
-    `నమస్కారం ${customerName} గారు,`,
+    ...shopLines(shop, en),
+    en ? `Hello ${customerName},` : `నమస్కారం ${customerName} గారు,`,
     status,
-    ...paid.map(entry => `${billDate(entry.dateISO)} న ${money(entry.creditPaise)} చెల్లించారు`),
+    ...paid.map(entry => (en
+      ? `${money(entry.creditPaise)} paid on ${billDate(entry.dateISO)}`
+      : `${billDate(entry.dateISO)} న ${money(entry.creditPaise)} చెల్లించారు`)),
   ].join('\n');
 }
 
@@ -72,13 +91,14 @@ async function shareWithWhatsApp(
   title: string,
   customer: Customer | null,
   text: string,
+  en: boolean,
 ): Promise<'shared' | 'downloaded' | 'cancelled'> {
   const result = await shareFile(file, title, text);
   if (result === 'downloaded') {
-    window.open(
-      whatsappUrl(customer, `${text}\n\n${file.name} డౌన్‌లోడ్ అయింది. దాన్ని WhatsApp లో జోడించండి.`),
-      '_blank',
-    );
+    const hint = en
+      ? `${file.name} was downloaded. Attach it in WhatsApp.`
+      : `${file.name} డౌన్‌లోడ్ అయింది. దాన్ని WhatsApp లో జోడించండి.`;
+    window.open(whatsappUrl(customer, `${text}\n\n${hint}`), '_blank');
   }
   return result;
 }
@@ -88,11 +108,13 @@ export const shareInvoiceFile = (
   invoice: Invoice,
   customer: Customer | null,
   text: string,
-) => shareWithWhatsApp(file, `Bill ${invoice.number}`, customer, text);
+  en = false,
+) => shareWithWhatsApp(file, `Bill ${invoice.number}`, customer, text, en);
 
 /** A balance statement image or PDF shared the same way. */
 export const shareBalanceFile = (
   file: File,
   customer: Customer | null,
   text: string,
-) => shareWithWhatsApp(file, 'Balance statement', customer, text);
+  en = false,
+) => shareWithWhatsApp(file, 'Balance statement', customer, text, en);

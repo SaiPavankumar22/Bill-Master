@@ -1,4 +1,4 @@
-import type { Invoice, LedgerEntry, Shop } from '../shared/types';
+import type { Item, Invoice, LedgerEntry, Shop } from '../shared/types';
 import { billDate } from './billDate';
 
 const WIDTH = 1080;
@@ -41,7 +41,12 @@ const fitText = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number) 
   return `${short}…`;
 };
 
-export async function invoiceImageFile(invoice: Invoice, shop: Shop): Promise<File> {
+export async function invoiceImageFile(
+  invoice: Invoice,
+  shop: Shop,
+  en = false,
+  items: Item[] = [],
+): Promise<File> {
   await document.fonts.ready;
   const rows = Math.max(1, invoice.lines.length);
   const height = Math.max(1080, 940 + rows * 66);
@@ -117,7 +122,10 @@ export async function invoiceImageFile(invoice: Invoice, shop: Shop): Promise<Fi
   ctx.fillText('BILLED TO', MARGIN, 323);
   ctx.fillStyle = ink;
   ctx.font = '700 27px "Noto Sans Telugu", Manrope, sans-serif';
-  ctx.fillText(fitText(ctx, invoice.customerName || 'Walk-in customer', 510), MARGIN, 358);
+  const billedTo = en && invoice.customerName === 'వాక్-ఇన్ కస్టమర్'
+    ? 'Walk-in customer'
+    : invoice.customerName || 'Walk-in customer';
+  ctx.fillText(fitText(ctx, billedTo, 510), MARGIN, 358);
   ctx.fillStyle = muted;
   ctx.font = '500 19px Manrope, sans-serif';
   ctx.fillText('Thank you for shopping with us.', MARGIN, 388);
@@ -143,7 +151,7 @@ export async function invoiceImageFile(invoice: Invoice, shop: Shop): Promise<Fi
   ctx.fillRect(MARGIN, tableY, CONTENT_WIDTH, tableHeader);
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 17px Manrope, sans-serif';
-  ctx.fillText('ITEM / వస్తువు', MARGIN + 18, tableY + 34);
+  ctx.fillText(en ? 'ITEM' : 'ITEM / వస్తువు', MARGIN + 18, tableY + 34);
   ctx.textAlign = 'center';
   ctx.fillText('QTY', 560, tableY + 34);
   ctx.textAlign = 'right';
@@ -160,7 +168,10 @@ export async function invoiceImageFile(invoice: Invoice, shop: Shop): Promise<Fi
     ctx.fillStyle = ink;
     ctx.font = '600 23px "Noto Sans Telugu", Manrope, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(fitText(ctx, item.nameTe, 420), MARGIN + 18, y + 30);
+    const itemName = en
+      ? items.find(row => row.id === item.itemId)?.nameEn || item.nameEn || item.nameTe
+      : item.nameTe;
+    ctx.fillText(fitText(ctx, itemName, 420), MARGIN + 18, y + 30);
     ctx.fillStyle = muted;
     ctx.font = '500 16px Manrope, sans-serif';
     ctx.fillText(`GST ${item.taxRate}% · Tax ${rupees(item.taxPaise)}`, MARGIN + 18, y + 52);
@@ -273,12 +284,13 @@ export async function balanceImageFile(
   customerName: string,
   balancePaise: number,
   entries: LedgerEntry[] = [],
+  en = false,
 ): Promise<File> {
   await document.fonts.ready;
   const affecting = entries.filter(
     entry => entry.kind === 'opening_balance' || entry.debitPaise > 0 || entry.creditPaise > 0,
   );
-  const statement = affecting.slice(0, 10);
+  const statement = affecting.slice(0, 30);
   const height = Math.max(1080, 470 + 52 + Math.max(1, statement.length) * 64 + 190);
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
@@ -335,7 +347,7 @@ export async function balanceImageFile(
   ctx.fillText('BALANCE', WIDTH - MARGIN, 96);
   ctx.fillStyle = '#ffffff';
   ctx.font = '600 22px "Noto Sans Telugu", Manrope, sans-serif';
-  ctx.fillText('బాకీ వివరాలు', WIDTH - MARGIN, 132);
+  ctx.fillText(en ? 'Balance statement' : 'బాకీ వివరాలు', WIDTH - MARGIN, 132);
   ctx.fillStyle = '#d8d4ef';
   ctx.font = '500 19px Manrope, sans-serif';
   ctx.fillText(billDate(new Date().toISOString()), WIDTH - MARGIN, 164);
@@ -365,7 +377,9 @@ export async function balanceImageFile(
   ctx.fillStyle = muted;
   ctx.font = '500 17px "Noto Sans Telugu", Manrope, sans-serif';
   ctx.fillText(
-    balancePaise > 0 ? 'మీరు ఇవ్వాల్సిన బాకీ' : balancePaise < 0 ? 'మీ ఖాతాలో అదనంగా ఉంది' : 'బాకీ లేదు',
+    en
+      ? (balancePaise > 0 ? 'Amount to pay' : balancePaise < 0 ? 'Extra is with the shop' : 'No balance due')
+      : (balancePaise > 0 ? 'మీరు ఇవ్వాల్సిన బాకీ' : balancePaise < 0 ? 'మీ ఖాతాలో అదనంగా ఉంది' : 'బాకీ లేదు'),
     WIDTH - 398,
     410,
   );
@@ -378,8 +392,8 @@ export async function balanceImageFile(
   ctx.fillRect(MARGIN, tableY, CONTENT_WIDTH, headerH);
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 16px Manrope, sans-serif';
-  ctx.fillText('DATE / తేదీ', MARGIN + 18, tableY + 34);
-  ctx.fillText('DETAILS / వివరాలు', MARGIN + 160, tableY + 34);
+  ctx.fillText(en ? 'DATE' : 'DATE / తేదీ', MARGIN + 18, tableY + 34);
+  ctx.fillText(en ? 'DETAILS' : 'DETAILS / వివరాలు', MARGIN + 160, tableY + 34);
   ctx.textAlign = 'right';
   ctx.fillText('BILL', 790, tableY + 34);
   ctx.fillText('PAID', 890, tableY + 34);
@@ -396,7 +410,13 @@ export async function balanceImageFile(
     ctx.font = '600 20px Manrope, sans-serif';
     ctx.fillText(billDate(entry.dateISO), MARGIN + 18, y + 38);
     ctx.font = '600 21px "Noto Sans Telugu", Manrope, sans-serif';
-    const detail = entry.kind === 'opening_balance' ? 'ప్రారంభ నిల్వ' : entry.ref || entry.label;
+    const detail = en
+      ? (entry.kind === 'opening_balance'
+        ? 'Opening balance'
+        : entry.kind === 'invoice'
+          ? entry.ref || 'Bill'
+          : entry.kind === 'payment' ? 'Payment received' : 'Money given')
+      : (entry.kind === 'opening_balance' ? 'ప్రారంభ నిల్వ' : entry.ref || entry.label);
     ctx.fillText(fitText(ctx, detail, 400), MARGIN + 160, y + 38);
     ctx.textAlign = 'right';
     ctx.font = '600 20px Manrope, sans-serif';
@@ -422,7 +442,11 @@ export async function balanceImageFile(
     ctx.textAlign = 'center';
     ctx.fillStyle = muted;
     ctx.font = '500 21px "Noto Sans Telugu", Manrope, sans-serif';
-    ctx.fillText('ఇంకా బిల్లులు లేదా చెల్లింపులు నమోదు కాలేదు', WIDTH / 2, tableY + headerH + 68);
+    ctx.fillText(
+      en ? 'No bills or payments recorded yet' : 'ఇంకా బిల్లులు లేదా చెల్లింపులు నమోదు కాలేదు',
+      WIDTH / 2,
+      tableY + headerH + 68,
+    );
     ctx.textAlign = 'left';
   }
 
@@ -431,7 +455,9 @@ export async function balanceImageFile(
     ctx.fillStyle = muted;
     ctx.font = '500 17px "Noto Sans Telugu", Manrope, sans-serif';
     ctx.fillText(
-      `మరో ${affecting.length - statement.length} పాత ఎంట్రీలు ఇక్కడ లేవు`,
+      en
+        ? `${affecting.length - statement.length} earlier entries are not shown`
+        : `మరో ${affecting.length - statement.length} పాత ఎంట్రీలు ఇక్కడ లేవు`,
       WIDTH - MARGIN,
       tableY + headerH + Math.max(1, statement.length) * rowH + 34,
     );
@@ -442,7 +468,13 @@ export async function balanceImageFile(
   ctx.fillStyle = muted;
   ctx.font = '500 17px Manrope, "Noto Sans Telugu", sans-serif';
   ctx.fillText(
-    fitText(ctx, `Thank you · ${shop.name || 'Bill Master'} · Balance statement from Bill Master`, CONTENT_WIDTH),
+    fitText(
+      ctx,
+      en
+        ? `Thank you · ${shop.name || 'Bill Master'} · Balance statement from Bill Master`
+        : `ధన్యవాదాలు · ${shop.name || 'Bill Master'} · Bill Master నుంచి బాకీ వివరాలు`,
+      CONTENT_WIDTH,
+    ),
     WIDTH / 2,
     height - 72,
   );

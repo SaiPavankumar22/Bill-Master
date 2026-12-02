@@ -52,6 +52,7 @@ export type PaymentMode = 'cash' | 'udhar';
 export interface InvoiceLine {
   itemId: string;
   nameTe: string;
+  nameEn?: string;
   qty: number;
   unit: Unit;
   unitPricePaise: number;

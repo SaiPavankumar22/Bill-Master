@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Customer, Invoice, Payment, Shop } from '../shared/types';
+import type { Customer, Item, Invoice, Payment, Shop } from '../shared/types';
 import { billDate } from './billDate';
 import { invoiceImageFile } from './invoiceImage';
 import { invoiceShareText, shareInvoiceFile, whatsappUrl } from './invoiceShare';
@@ -37,13 +37,14 @@ const modeLabel = (mode: Payment['mode'], en: boolean) => mode === 'upi'
 type Props = {
   en: boolean;
   shop: Shop | null;
+  items: Item[];
   customers: Customer[];
   balances: Record<string, number>;
   loadInvoices: () => Promise<Invoice[]>;
   loadPayments: () => Promise<Payment[]>;
 };
 
-export default function SalesPage({ en, shop, customers, balances, loadInvoices, loadPayments }: Props) {
+export default function SalesPage({ en, shop, items, customers, balances, loadInvoices, loadPayments }: Props) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [view, setView] = useState<'sales' | 'collections'>('sales');
@@ -161,7 +162,7 @@ export default function SalesPage({ en, shop, customers, balances, loadInvoices,
   const shopLine = [shop?.address, shop?.phone, shop?.gstin ? `GSTIN ${shop.gstin}` : ''].filter(Boolean).join(' · ');
 
   const customerFor = (invoice: Invoice) => customers.find(customer => customer.id === invoice.customerId) || null;
-  const billText = (invoice: Invoice) => invoiceShareText(invoice, shop || undefined, customerFor(invoice), balances);
+  const billText = (invoice: Invoice) => invoiceShareText(invoice, shop || undefined, customerFor(invoice), balances, en, items);
 
   const shareBillText = (invoice: Invoice) => {
     if (!window.confirm(t('ఈ బిల్లు WhatsApp లో పంపాలా?', 'Send this bill on WhatsApp?'))) return;
@@ -178,9 +179,9 @@ export default function SalesPage({ en, shop, customers, balances, loadInvoices,
     try {
       const billShop = shop || { name: 'Bill Master' };
       const file = kind === 'image'
-        ? await invoiceImageFile(invoice, billShop)
-        : await invoicePdfFile(invoice, billShop, en);
-      await shareInvoiceFile(file, invoice, customerFor(invoice), billText(invoice));
+        ? await invoiceImageFile(invoice, billShop, en, items)
+        : await invoicePdfFile(invoice, billShop, en, items);
+      await shareInvoiceFile(file, invoice, customerFor(invoice), billText(invoice), en);
     } catch (reason) {
       setShareError(reason instanceof Error
         ? reason.message

@@ -1,4 +1,4 @@
-import type { Invoice, LedgerEntry, MonthlyReport, Shop } from '../shared/types';
+import type { Item, Invoice, LedgerEntry, MonthlyReport, Shop } from '../shared/types';
 import { billDate } from './billDate';
 import { downloadPdfPages, pdfFileFromPages } from './pdf';
 
@@ -173,7 +173,12 @@ function salesTable(invoices: Invoice[], en: boolean): string {
 
 
 /** A one-page invoice PDF the shopkeeper can send to WhatsApp. */
-export async function invoicePdfFile(invoice: Invoice, shop: Shop, en: boolean): Promise<File> {
+export async function invoicePdfFile(
+  invoice: Invoice,
+  shop: Shop,
+  en: boolean,
+  items: Item[] = [],
+): Promise<File> {
   const label = {
     customer: en ? 'Customer' : 'కస్టమర్',
     items: en ? 'Items' : 'వస్తువులు',
@@ -195,7 +200,9 @@ export async function invoicePdfFile(invoice: Invoice, shop: Shop, en: boolean):
     ?? (invoice.paymentMode === 'udhar' ? before + invoice.totalPaise : before);
   const rows = invoice.lines.map(line => `
     <tr>
-      <td>${escapeHtml(line.nameTe)}<br><span class="muted">${label.gst} ${line.taxRate}% · ${escapeHtml(money(line.taxPaise))}</span></td>
+      <td>${escapeHtml(en
+        ? items.find(row => row.id === line.itemId)?.nameEn || line.nameEn || line.nameTe
+        : line.nameTe)}<br><span class="muted">${label.gst} ${line.taxRate}% · ${escapeHtml(money(line.taxPaise))}</span></td>
       <td class="num">${escapeHtml(Number(line.qty.toFixed(3)))} ${escapeHtml(unitLabel(line.unit))}</td>
       <td class="num">${escapeHtml(money(line.unitPricePaise))}</td>
       <td class="num strong">${escapeHtml(money(line.grossPaise))}</td>
@@ -206,7 +213,7 @@ export async function invoicePdfFile(invoice: Invoice, shop: Shop, en: boolean):
   const body = `
     <div class="bm-pdf-lead"><div><h1>${label.invoice} ${escapeHtml(invoice.number)}</h1><p>${escapeHtml(billDate(invoice.dateISO))} · ${escapeHtml(timeLabel(invoice.dateISO))}</p></div><span class="bm-pdf-badge">${invoice.paymentMode === 'udhar' ? label.udhar : label.cash}</span></div>
     ${metricCards([
-      { label: label.customer, value: invoice.customerName },
+      { label: label.customer, value: en && invoice.customerName === 'వాక్-ఇన్ కస్టమర్' ? 'Walk-in customer' : invoice.customerName },
       { label: label.gst, value: money(invoice.taxPaise) },
       { label: label.total, value: money(invoice.totalPaise) },
     ])}
@@ -249,36 +256,47 @@ export async function balancePdfFile(
   const affecting = entries.filter(
     entry => entry.kind === 'opening_balance' || entry.debitPaise > 0 || entry.creditPaise > 0,
   );
-  const shown = affecting.slice(0, 22);
-  const rows = shown.map(entry => `
+  const rowsPerPage = 18;
+  const pages = chunk(affecting, rowsPerPage);
+  const entryLabel = (entry: LedgerEntry) => {
+    if (entry.kind === 'opening_balance') return label.opening;
+    if (!en) return entry.ref || entry.label;
+    if (entry.kind === 'invoice') return entry.ref || 'Bill';
+    return entry.kind === 'payment' ? 'Payment received' : 'Money given';
+  };
+  const note = [
+    label.status,
+    `${affecting.length} ${en ? 'entries' : 'ఎంట్రీలు'}`,
+    shop.name || 'Bill Master',
+  ].filter(Boolean).join(' · ');
+  const bodies = pages.map((shown, index) => {
+    const rows = shown.map(entry => `
     <tr>
       <td>${escapeHtml(billDate(entry.dateISO))}</td>
-      <td class="muted">${escapeHtml(entry.kind === 'opening_balance' ? label.opening : entry.ref || entry.label)}</td>
+      <td class="muted">${escapeHtml(entryLabel(entry))}</td>
       <td class="num">${entry.debitPaise > 0 ? escapeHtml(money(entry.debitPaise)) : '—'}</td>
       <td class="num">${entry.creditPaise > 0 ? escapeHtml(money(entry.creditPaise)) : '—'}</td>
       <td class="num strong">${escapeHtml(money(entry.balancePaise))}</td>
     </tr>`).join('');
-  const note = [
-    label.status,
-    affecting.length > shown.length
-      ? (en
-        ? `Latest ${shown.length} of ${affecting.length} entries shown`
-        : `${affecting.length} ఎంట్రీల్లో చివరి ${shown.length} చూపుతున్నాం`)
-      : '',
-    shop.name || 'Bill Master',
-  ].filter(Boolean).join(' · ');
-  const body = `
-    <div class="bm-pdf-lead"><div><h1>${label.title}</h1><p>${escapeHtml(customerName)} · ${escapeHtml(billDate(new Date().toISOString()))}</p></div><span class="bm-pdf-badge">${escapeHtml(label.status)}</span></div>
-    ${metricCards([
+    const continued = index ? ` · ${en ? 'continued' : 'కొనసాగింపు'}` : '';
+    return `
+    <div class="bm-pdf-lead"><div><h1>${label.title}</h1><p>${escapeHtml(customerName)} · ${escapeHtml(billDate(new Date().toISOString()))}${continued}</p></div><span class="bm-pdf-badge">${escapeHtml(label.status)}</span></div>
+    ${index === 0 ? metricCards([
       { label: label.customer, value: customerName },
       { label: label.balance, value: money(balancePaise) },
-    ])}
-    <div class="bm-pdf-section"><h2>${label.entries}</h2><span>${shown.length} / ${affecting.length}</span></div>
+    ]) : ''}
+    <div class="bm-pdf-section"><h2>${label.entries}</h2><span>${affecting.length ? `${index * rowsPerPage + 1}–${index * rowsPerPage + shown.length} / ${affecting.length}` : '0 / 0'}</span></div>
     ${table([label.date, label.details, label.bill, label.paid, label.after], rows)}
-    <div class="bm-pdf-note">${escapeHtml(note)}</div>`;
-  const page = pageFrame(shop, label.title, customerName, body, 1, 1, en);
+    ${index === 0 ? `<div class="bm-pdf-note">${escapeHtml(note)}</div>` : ''}`;
+  });
   const safeName = customerName.replace(/[^A-Za-z0-9\u0C00-\u0C7F]+/g, '-').replace(/^-|-$/g, '') || 'customer';
-  return pdfFileFromPages([page], `balance-${safeName}.pdf`, PDF_CSS);
+  return pdfFileFromPages(
+    bodies.map((body, index) => pageFrame(
+      shop, label.title, customerName, body, index + 1, bodies.length, en,
+    )),
+    `balance-${safeName}.pdf`,
+    PDF_CSS,
+  );
 }
 
 export async function downloadMonthlyReportPdf(
