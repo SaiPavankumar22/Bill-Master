@@ -217,8 +217,8 @@ class Store:
     def list_adjustments(self) -> list[dict]:
         return sorted(self._all("adjustments"), key=lambda adjustment: adjustment["dateISO"], reverse=True)
 
-    def add_adjustment(self, doc: dict) -> dict:
-        return self._insert("adjustments", doc)
+    def add_adjustment(self, doc: dict, idempotency_key: str | None = None) -> dict:
+        return self._create_once("adjustments", doc, idempotency_key)
 
 
 class FileStore(Store):

@@ -49,7 +49,12 @@ def list_payments():
 
 
 @router.post("/adjustments")
-def create_adjustment(payload: AdjustmentIn):
+def create_adjustment(
+    payload: AdjustmentIn,
+    idempotency_key: Annotated[
+        str | None, Header(alias="Idempotency-Key", min_length=16, max_length=128)
+    ] = None,
+):
     """Record money the shop gave to a customer; it adds to what that customer owes."""
     current = store()
     customer = current.get_customer(payload.customer_id)
@@ -66,7 +71,8 @@ def create_adjustment(payload: AdjustmentIn):
             "reason": (payload.reason or "").strip() or "ఇచ్చిన అప్పు",
             "dateISO": now_iso(),
             "createdAt": now_iso(),
-        }
+        },
+        idempotency_key,
     )
     return {"adjustment": adjustment, "balanceAfterPaise": all_balances().get(customer["id"], 0)}
 

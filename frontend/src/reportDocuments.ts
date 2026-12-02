@@ -238,27 +238,44 @@ export async function balancePdfFile(
       : balancePaise < 0
         ? (en ? 'Extra paid, kept as advance' : 'అదనంగా చెల్లించారు; అడ్వాన్స్‌గా ఉంది')
         : (en ? 'No balance due' : 'బాకీ లేదు'),
-    payments: en ? 'Payments received' : 'అందిన చెల్లింపులు',
+    entries: en ? 'Opening balance, udhar bills & payments' : 'ప్రారంభ నిల్వ, బాకీ బిల్లులు & చెల్లింపులు',
+    opening: en ? 'Opening balance' : 'ప్రారంభ నిల్వ',
     date: en ? 'Date' : 'తేదీ',
-    paid: en ? 'Paid' : 'చెల్లించినది',
+    details: en ? 'Details' : 'వివరాలు',
+    bill: en ? 'Bill' : 'బాకీ',
+    paid: en ? 'Paid' : 'చెల్లింపు',
     after: en ? 'Balance after' : 'తర్వాత బాకీ',
   };
-  const paidEntries = entries.filter(entry => entry.kind === 'payment').slice(0, 20);
-  const rows = paidEntries.map(entry => `
+  const affecting = entries.filter(
+    entry => entry.kind === 'opening_balance' || entry.debitPaise > 0 || entry.creditPaise > 0,
+  );
+  const shown = affecting.slice(0, 22);
+  const rows = shown.map(entry => `
     <tr>
       <td>${escapeHtml(billDate(entry.dateISO))}</td>
-      <td class="num">${escapeHtml(money(entry.creditPaise || entry.amountPaise || 0))}</td>
+      <td class="muted">${escapeHtml(entry.kind === 'opening_balance' ? label.opening : entry.ref || entry.label)}</td>
+      <td class="num">${entry.debitPaise > 0 ? escapeHtml(money(entry.debitPaise)) : '—'}</td>
+      <td class="num">${entry.creditPaise > 0 ? escapeHtml(money(entry.creditPaise)) : '—'}</td>
       <td class="num strong">${escapeHtml(money(entry.balancePaise))}</td>
     </tr>`).join('');
+  const note = [
+    label.status,
+    affecting.length > shown.length
+      ? (en
+        ? `Latest ${shown.length} of ${affecting.length} entries shown`
+        : `${affecting.length} ఎంట్రీల్లో చివరి ${shown.length} చూపుతున్నాం`)
+      : '',
+    shop.name || 'Bill Master',
+  ].filter(Boolean).join(' · ');
   const body = `
     <div class="bm-pdf-lead"><div><h1>${label.title}</h1><p>${escapeHtml(customerName)} · ${escapeHtml(billDate(new Date().toISOString()))}</p></div><span class="bm-pdf-badge">${escapeHtml(label.status)}</span></div>
     ${metricCards([
       { label: label.customer, value: customerName },
       { label: label.balance, value: money(balancePaise) },
     ])}
-    <div class="bm-pdf-section"><h2>${label.payments}</h2><span>${paidEntries.length}</span></div>
-    ${table([label.date, label.paid, label.after], rows)}
-    <div class="bm-pdf-note">${escapeHtml(label.status)} · ${escapeHtml(shop.name || 'Bill Master')}</div>`;
+    <div class="bm-pdf-section"><h2>${label.entries}</h2><span>${shown.length} / ${affecting.length}</span></div>
+    ${table([label.date, label.details, label.bill, label.paid, label.after], rows)}
+    <div class="bm-pdf-note">${escapeHtml(note)}</div>`;
   const page = pageFrame(shop, label.title, customerName, body, 1, 1, en);
   const safeName = customerName.replace(/[^A-Za-z0-9\u0C00-\u0C7F]+/g, '-').replace(/^-|-$/g, '') || 'customer';
   return pdfFileFromPages([page], `balance-${safeName}.pdf`, PDF_CSS);

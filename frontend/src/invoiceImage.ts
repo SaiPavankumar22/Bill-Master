@@ -275,8 +275,11 @@ export async function balanceImageFile(
   entries: LedgerEntry[] = [],
 ): Promise<File> {
   await document.fonts.ready;
-  const paid = entries.filter(entry => entry.kind === 'payment').slice(0, 8);
-  const height = Math.max(1080, 720 + Math.max(1, paid.length) * 64);
+  const affecting = entries.filter(
+    entry => entry.kind === 'opening_balance' || entry.debitPaise > 0 || entry.creditPaise > 0,
+  );
+  const statement = affecting.slice(0, 10);
+  const height = Math.max(1080, 470 + 52 + Math.max(1, statement.length) * 64 + 190);
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
   canvas.height = height;
@@ -367,20 +370,22 @@ export async function balanceImageFile(
     410,
   );
 
-  // Payments list
+  // Opening balance, udhar bills and payments, with the running balance after each
   const tableY = 470;
   const rowH = 64;
   const headerH = 52;
   ctx.fillStyle = deep;
   ctx.fillRect(MARGIN, tableY, CONTENT_WIDTH, headerH);
   ctx.fillStyle = '#ffffff';
-  ctx.font = '700 17px Manrope, sans-serif';
+  ctx.font = '700 16px Manrope, sans-serif';
   ctx.fillText('DATE / తేదీ', MARGIN + 18, tableY + 34);
+  ctx.fillText('DETAILS / వివరాలు', MARGIN + 160, tableY + 34);
   ctx.textAlign = 'right';
-  ctx.fillText('PAID / చెల్లించినది', WIDTH - MARGIN - 240, tableY + 34);
-  ctx.fillText('BALANCE / బాకీ', WIDTH - MARGIN - 18, tableY + 34);
+  ctx.fillText('BILL / బాకీ', 790, tableY + 34);
+  ctx.fillText('PAID / చెల్లింపు', 890, tableY + 34);
+  ctx.fillText('BALANCE / నిల్వ', WIDTH - MARGIN - 18, tableY + 34);
 
-  paid.forEach((entry, index) => {
+  statement.forEach((entry, index) => {
     const y = tableY + headerH + index * rowH;
     if (index % 2 === 1) {
       ctx.fillStyle = '#faf9fd';
@@ -388,14 +393,19 @@ export async function balanceImageFile(
     }
     ctx.textAlign = 'left';
     ctx.fillStyle = ink;
-    ctx.font = '600 22px Manrope, sans-serif';
+    ctx.font = '600 20px Manrope, sans-serif';
     ctx.fillText(billDate(entry.dateISO), MARGIN + 18, y + 38);
+    ctx.font = '600 21px "Noto Sans Telugu", Manrope, sans-serif';
+    const detail = entry.kind === 'opening_balance' ? 'ప్రారంభ నిల్వ' : entry.ref || entry.label;
+    ctx.fillText(fitText(ctx, detail, 400), MARGIN + 160, y + 38);
     ctx.textAlign = 'right';
-    ctx.fillStyle = teal;
-    ctx.font = '700 22px Manrope, sans-serif';
-    ctx.fillText(rupees(entry.creditPaise || entry.amountPaise || 0), WIDTH - MARGIN - 240, y + 38);
+    ctx.font = '600 20px Manrope, sans-serif';
+    ctx.fillStyle = entry.debitPaise > 0 ? ink : muted;
+    ctx.fillText(entry.debitPaise > 0 ? rupees(entry.debitPaise) : '—', 790, y + 38);
+    ctx.fillStyle = entry.creditPaise > 0 ? teal : muted;
+    ctx.fillText(entry.creditPaise > 0 ? rupees(entry.creditPaise) : '—', 890, y + 38);
     ctx.fillStyle = ink;
-    ctx.font = '600 21px Manrope, sans-serif';
+    ctx.font = '700 20px Manrope, sans-serif';
     ctx.fillText(rupees(entry.balancePaise), WIDTH - MARGIN - 18, y + 38);
     ctx.strokeStyle = line;
     ctx.lineWidth = 1;
@@ -405,14 +415,26 @@ export async function balanceImageFile(
     ctx.stroke();
   });
 
-  if (!paid.length) {
+  if (!statement.length) {
     rounded(ctx, MARGIN, tableY + headerH + 20, CONTENT_WIDTH, 80, 14);
     ctx.fillStyle = soft;
     ctx.fill();
     ctx.textAlign = 'center';
     ctx.fillStyle = muted;
     ctx.font = '500 21px "Noto Sans Telugu", Manrope, sans-serif';
-    ctx.fillText('ఇంకా చెల్లింపులు నమోదు కాలేదు', WIDTH / 2, tableY + headerH + 68);
+    ctx.fillText('ఇంకా బిల్లులు లేదా చెల్లింపులు నమోదు కాలేదు', WIDTH / 2, tableY + headerH + 68);
+    ctx.textAlign = 'left';
+  }
+
+  if (affecting.length > statement.length) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = muted;
+    ctx.font = '500 17px "Noto Sans Telugu", Manrope, sans-serif';
+    ctx.fillText(
+      `మరో ${affecting.length - statement.length} పాత ఎంట్రీలు ఇక్కడ లేవు`,
+      WIDTH - MARGIN,
+      tableY + headerH + Math.max(1, statement.length) * rowH + 34,
+    );
     ctx.textAlign = 'left';
   }
 
