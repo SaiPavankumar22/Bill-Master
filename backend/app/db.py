@@ -33,7 +33,8 @@ OWNER_ID = "owner"
 # Business collections are tagged with the account's shop id. Shop profile,
 # user, and counter documents use their own ids and stay globally addressable.
 SHOP_SCOPED = frozenset({
-    "items", "customers", "invoices", "payments", "purchases", "adjustments", "stockPurchases"
+    "items", "customers", "invoices", "payments", "purchases", "adjustments", "stockPurchases",
+    "reminders",
 })
 _shop_context: ContextVar[str | None] = ContextVar("bill_master_shop_id", default=None)
 
@@ -219,6 +220,13 @@ class Store:
 
     def add_adjustment(self, doc: dict, idempotency_key: str | None = None) -> dict:
         return self._create_once("adjustments", doc, idempotency_key)
+
+    # --- payment reminders ------------------------------------------------
+    def list_reminders(self) -> list[dict]:
+        return sorted(self._all("reminders"), key=lambda reminder: reminder["dateISO"], reverse=True)
+
+    def add_reminder(self, doc: dict, idempotency_key: str | None = None) -> dict:
+        return self._create_once("reminders", doc, idempotency_key)
 
 
 class FileStore(Store):

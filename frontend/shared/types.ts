@@ -194,6 +194,8 @@ export interface CustomerAging {
   daysSinceLastPayment: number | null;
   bucketKey: AgingBucket;
   buckets: Record<AgingBucket, number>;
+  lastReminderISO: string | null;
+  remindedToday: boolean;
 }
 
 export interface LedgerAging {

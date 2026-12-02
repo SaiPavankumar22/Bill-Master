@@ -7,6 +7,7 @@ import type {
   LedgerAging,
   Shop,
 } from '../shared/types';
+import { billDate } from './billDate';
 import { balanceImageFile } from './invoiceImage';
 import { balanceShareText, shareBalanceFile } from './invoiceShare';
 
@@ -40,6 +41,7 @@ export default function LedgerAging({ aging, customers, shop, en, onOpen }: {
   const [filter, setFilter] = useState<AgingBucket | null>(null);
   const [busyId, setBusyId] = useState('');
   const [status, setStatus] = useState('');
+  const [sentToday, setSentToday] = useState<Record<string, boolean>>({});
 
   const customersById = useMemo(() => new Map(customers.map(customer => [customer.id, customer])), [customers]);
   const counts = useMemo(() => {
@@ -69,8 +71,17 @@ export default function LedgerAging({ aging, customers, shop, en, onOpen }: {
         en,
       );
       const result = await shareBalanceFile(file, customer, reminderText(shop, row, ledger.entries, en), en);
-      if (result === 'shared') setStatus(t('స్టేట్‌మెంట్ పంపబడింది', 'Statement sent'));
-      else if (result === 'downloaded') setStatus(t('ఇమేజ్ డౌన్‌లోడ్ అయింది — WhatsApp లో జోడించండి', 'Image downloaded — attach it in WhatsApp'));
+      if (result === 'cancelled') return;
+      setSentToday(previous => ({ ...previous, [row.customerId]: true }));
+      setStatus(result === 'shared'
+        ? t('స్టేట్‌మెంట్ పంపబడింది', 'Statement sent')
+        : t('ఇమేజ్ డౌన్‌లోడ్ అయింది — WhatsApp లో జోడించండి', 'Image downloaded — attach it in WhatsApp'));
+      try {
+        const saved = await fetch(`/api/customers/${row.customerId}/reminders`, { method: 'POST', credentials: 'same-origin' });
+        if (!saved.ok && saved.status !== 409) throw new Error(String(saved.status));
+      } catch {
+        setStatus(t('స్టేట్‌మెంట్ పంపబడింది — గుర్తు నమోదు కాలేదు', 'Statement sent — the reminder was not saved'));
+      }
     } catch (error: any) {
       setStatus(error?.message || t('గుర్తు చేయలేకపోయాం', 'Could not prepare the reminder'));
     } finally {
@@ -112,49 +123,65 @@ export default function LedgerAging({ aging, customers, shop, en, onOpen }: {
         </p>
       ) : (
         <ul className="aging-list">
-          {rows.map(row => (
-            <li key={row.customerId} className="aging-row">
-              <button
-                type="button"
-                className="aging-main"
-                onClick={() => {
-                  const customer = customersById.get(row.customerId);
-                  if (customer) onOpen(customer);
-                }}
-              >
-                <span className="avatar">{row.customerName.slice(0, 1)}</span>
-                <span className="aging-who">
-                  <b>{row.customerName}</b>
-                  <small>
-                    {row.oldestDays === 0
-                      ? t('ఈరోజు బాకీ', 'Due today')
-                      : `${row.oldestDays} ${t('రోజుల నుంచి బాకీ', 'days overdue')}`}
-                    {' · '}
-                    {BUCKETS.find(bucket => bucket.key === row.bucketKey)?.short}
-                  </small>
-                  <small>
-                    {row.daysSinceLastPayment == null
-                      ? t('ఇంకా చెల్లింపు లేదు', 'No payment yet')
-                      : row.daysSinceLastPayment === 0
-                        ? t('చెల్లింపు ఈరోజే', 'Paid today')
-                        : `${t('చివరి చెల్లింపు', 'Last payment')} ${row.daysSinceLastPayment} ${t('రోజుల క్రితం', 'days ago')}`}
-                  </small>
-                </span>
-                <strong className="aging-due">{money(row.balancePaise, en)}</strong>
-              </button>
-              <button
-                type="button"
-                className="aging-remind"
-                disabled={Boolean(busyId)}
-                onClick={() => { void remind(row); }}
-                aria-label={`${t('WhatsApp లో గుర్తు చేయండి', 'Remind on WhatsApp')} — ${row.customerName}`}
-                title={t('స్టేట్‌మెంట్‌తో గుర్తు చేయండి', 'Send a reminder with the statement')}
-              >
-                <span aria-hidden="true">{busyId === row.customerId ? '…' : '🔔'}</span>
-                <span className="aging-remind-text">{t('గుర్తు', 'Remind')}</span>
-              </button>
-            </li>
-          ))}
+          {rows.map(row => {
+            const remindedToday = Boolean(sentToday[row.customerId]) || row.remindedToday;
+            return (
+              <li key={row.customerId} className="aging-row">
+                <button
+                  type="button"
+                  className="aging-main"
+                  onClick={() => {
+                    const customer = customersById.get(row.customerId);
+                    if (customer) onOpen(customer);
+                  }}
+                >
+                  <span className="avatar">{row.customerName.slice(0, 1)}</span>
+                  <span className="aging-who">
+                    <b>{row.customerName}</b>
+                    <small>
+                      {row.oldestDays === 0
+                        ? t('ఈరోజు బాకీ', 'Due today')
+                        : `${row.oldestDays} ${t('రోజుల నుంచి బాకీ', 'days overdue')}`}
+                      {' · '}
+                      {BUCKETS.find(bucket => bucket.key === row.bucketKey)?.short}
+                    </small>
+                    <small>
+                      {row.daysSinceLastPayment == null
+                        ? t('ఇంకా చెల్లింపు లేదు', 'No payment yet')
+                        : row.daysSinceLastPayment === 0
+                          ? t('చెల్లింపు ఈరోజే', 'Paid today')
+                          : `${t('చివరి చెల్లింపు', 'Last payment')} ${row.daysSinceLastPayment} ${t('రోజుల క్రితం', 'days ago')}`}
+                    </small>
+                    {(row.lastReminderISO || remindedToday) && (
+                      <small className={`aging-reminded ${remindedToday ? 'is-today' : ''}`}>
+                        {remindedToday
+                          ? t('ఈరోజే గుర్తు చేశారు', 'Reminded today')
+                          : row.lastReminderISO && `${t('చివరి గుర్తు', 'Last reminder')} ${billDate(row.lastReminderISO)}`}
+                      </small>
+                    )}
+                  </span>
+                  <strong className="aging-due">{money(row.balancePaise, en)}</strong>
+                </button>
+                <button
+                  type="button"
+                  className="aging-remind"
+                  disabled={Boolean(busyId) || remindedToday}
+                  onClick={() => { void remind(row); }}
+                  aria-label={remindedToday
+                    ? `${t('ఈరోజే గుర్తు చేశారు', 'Already reminded today')} — ${row.customerName}`
+                    : `${t('WhatsApp లో గుర్తు చేయండి', 'Remind on WhatsApp')} — ${row.customerName}`}
+                  title={remindedToday
+                    ? t('ఈరోజే గుర్తు చేశారు', 'Already reminded today')
+                    : t('స్టేట్‌మెంట్‌తో గుర్తు చేయండి', 'Send a reminder with the statement')}
+                >
+                  <span aria-hidden="true">{busyId === row.customerId ? '…' : remindedToday ? '✓' : '🔔'}</span>
+                  <span className="aging-remind-text">
+                    {remindedToday ? t('పంపారు', 'Sent today') : t('గుర్తు', 'Remind')}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
 

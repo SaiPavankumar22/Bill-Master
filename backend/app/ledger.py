@@ -376,6 +376,7 @@ def aging_rows(
     payments: list[dict],
     adjustments: list[dict],
     today: str,
+    reminders: list[dict] | None = None,
 ) -> dict:
     """Pending udhar per customer, bucketed by how long its oldest unpaid charge has waited."""
     empty_buckets = {key: 0 for key, *_ in AGING_BUCKETS}
@@ -385,6 +386,14 @@ def aging_rows(
         return {"customers": [], "totals": {"balancePaise": 0, "buckets": empty_buckets}}
 
     balances = balances_for(customers, invoices, payments, adjustments)
+    last_reminders: dict[str, str] = {}
+    for reminder in reminders or []:
+        customer_id = reminder.get("customerId")
+        date_iso = reminder.get("dateISO")
+        if not customer_id or not date_iso:
+            continue
+        if customer_id not in last_reminders or date_iso > last_reminders[customer_id]:
+            last_reminders[customer_id] = date_iso
     grouped: dict[str, dict[str, list[dict]]] = {}
     for kind, records in (("invoices", invoices), ("payments", payments), ("adjustments", adjustments)):
         for record in records:
@@ -421,6 +430,7 @@ def aging_rows(
             if last_payment is None or paid_on > last_payment:
                 last_payment = paid_on
 
+        last_reminder = last_reminders.get(customer["id"])
         rows.append(
             {
                 "customerId": customer["id"],
@@ -430,6 +440,8 @@ def aging_rows(
                 "daysSinceLastPayment": max(0, (today_date - last_payment).days) if last_payment else None,
                 "bucketKey": _bucket_key(oldest_days),
                 "buckets": buckets,
+                "lastReminderISO": last_reminder,
+                "remindedToday": bool(last_reminder) and local_day(last_reminder) == today,
             }
         )
 

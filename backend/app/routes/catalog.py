@@ -119,6 +119,33 @@ def patch_customer(customer_id: str, payload: CustomerPatch):
     return updated
 
 
+@router.post("/customers/{customer_id}/reminders")
+def create_reminder(customer_id: str):
+    """Remember that this customer was reminded today, so it is not repeated."""
+    current = store()
+    customer = current.get_customer(customer_id)
+    if not customer:
+        raise HTTPException(status_code=404, detail="కస్టమర్ కనబడలేదు")
+    today = local_day(now_iso())
+    if any(
+        reminder.get("customerId") == customer_id and local_day(reminder["dateISO"]) == today
+        for reminder in current.list_reminders()
+    ):
+        raise HTTPException(status_code=409, detail="ఈరోజే ఈ కస్టమర్‌కు గుర్తు చేశారు")
+    stamp = now_iso()
+    return current.add_reminder(
+        {
+            "id": new_id(),
+            "customerId": customer_id,
+            "customerName": customer["name"],
+            "channel": "whatsapp",
+            "dateISO": stamp,
+            "createdAt": stamp,
+        },
+        f"{customer_id}:{today}",
+    )
+
+
 @router.get("/customers/{customer_id}/ledger")
 def customer_ledger(customer_id: str):
     current = store()

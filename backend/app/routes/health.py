@@ -32,6 +32,7 @@ def bootstrap():
     invoices = current.list_invoices()
     payments = current.list_payments()
     adjustments = current.list_adjustments()
+    reminders = current.list_reminders()
     balances = balances_for(customers, invoices, payments, adjustments)
     today = local_day(now_iso())
     overdue = {
@@ -44,7 +45,7 @@ def bootstrap():
         "customers": customers,
         "balances": balances,
         "overdue": overdue,
-        "aging": aging_rows(customers, invoices, payments, adjustments, today),
+        "aging": aging_rows(customers, invoices, payments, adjustments, today, reminders),
         "today": today,
         "store": current.kind,
         "storeLabel": current.label,
