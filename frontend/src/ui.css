@@ -38,6 +38,10 @@
   .addline select { max-width: 100%; }
   .mode-row button { font-size: 16px; }
 
+  .payment-form { flex-wrap: wrap; }
+  .payment-form input,
+  .payment-form button { flex: 1 1 100%; min-width: 0; }
+
   .bottom-nav { justify-content: flex-start; overflow-x: auto; }
   .bottom-nav button { flex: 1 1 0; min-width: 0; padding: 3px 1px; }
   .bottom-nav button span { width: 32px; height: 26px; }

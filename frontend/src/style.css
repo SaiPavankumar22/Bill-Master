@@ -2009,6 +2009,19 @@ button:disabled {
     min-height: 38px;
     padding: 7px 14px;
 }
+/* On phones the detail sits inside the wide, horizontally scrolling sales
+   table; pin it to the visible width so share buttons stay on screen. */
+@media (max-width: 759px) {
+    .sales-table-wrap {
+        container-type: inline-size;
+    }
+    .sales-detail-row .sales-detail {
+        position: sticky;
+        left: 0;
+        width: 100cqw;
+        max-width: 100cqw;
+    }
+}
 .ledger-close {
     width: 34px;
     height: 34px;
