@@ -381,9 +381,9 @@ export async function balanceImageFile(
   ctx.fillText('DATE / తేదీ', MARGIN + 18, tableY + 34);
   ctx.fillText('DETAILS / వివరాలు', MARGIN + 160, tableY + 34);
   ctx.textAlign = 'right';
-  ctx.fillText('BILL / బాకీ', 790, tableY + 34);
-  ctx.fillText('PAID / చెల్లింపు', 890, tableY + 34);
-  ctx.fillText('BALANCE / నిల్వ', WIDTH - MARGIN - 18, tableY + 34);
+  ctx.fillText('BILL', 790, tableY + 34);
+  ctx.fillText('PAID', 890, tableY + 34);
+  ctx.fillText('BALANCE', WIDTH - MARGIN - 18, tableY + 34);
 
   statement.forEach((entry, index) => {
     const y = tableY + headerH + index * rowH;
