@@ -138,6 +138,13 @@ export default function LedgerAging({ aging, customers, shop, en, onOpen }: {
                   <span className="avatar">{row.customerName.slice(0, 1)}</span>
                   <span className="aging-who">
                     <b>{row.customerName}</b>
+                    {row.customerClass && (
+                      <span className="customer-tag">
+                        {row.customerClass === 'new'
+                          ? t('కొత్త కస్టమర్', 'New customer')
+                          : t('వاقضగా వస్తsteller', 'Returning customer')}
+                      </span>
+                    )}
                     <small>
                       {row.oldestDays === 0
                         ? t('ఈరోజు బాకీ', 'Due today')

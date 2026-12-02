@@ -386,6 +386,7 @@ class MongoStore(Store):
         self.db.items.create_index("nameTe")
         self.db.invoices.create_index("dateISO")
         self.db.invoices.create_index([("shopId", 1), ("dateISO", -1)])
+        self.db.invoices.create_index([("shopId", 1), ("paymentMode", 1), ("dateISO", -1)])
         self.db.payments.create_index("customerId")
         self.db.customers.create_index("phone")
         self.db.customers.create_index([("shopId", 1), ("phone", 1)])

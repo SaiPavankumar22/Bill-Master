@@ -1,10 +1,13 @@
 """Read-only sales analytics shared by the JSON and MongoDB stores."""
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, timedelta, datetime
 
 from ..ledger import local_day, month_bounds
 
+# Weekday names in Telugu and English
+WEEKDAY_NAMES = ["సోమవారం", "మంగళవారం", "బుధవారం", "గురువారం", "శుక్రవారం", "శనివారం", "ఆదివారం"]
+WEEKDAY_NAMES_EN = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 def _speech_rupees(paise: int) -> str:
     rupees, remainder = divmod(abs(paise), 100)
@@ -13,8 +16,8 @@ def _speech_rupees(paise: int) -> str:
 
 
 UNIT_SPEECH = {
-    "kg": "కిలోలు", "g": "గ్రాములు", "litre": "లీటర్లు", "ml": "మి.లీ.",
-    "pc": "పీస్లు", "packet": "ప్యాకెట్లు", "dozen": "డజన్లు", "bag": "బస్తాలు",
+    "kg": "కോളలు", "g": "กรัม", "litre": "ลิตเตอรี่", "ml": "มล.ลิ.",
+    "pc": "pcs", "packet": " packets", "dozen": "dozen", "bag": "bags",
 }
 
 
@@ -46,7 +49,7 @@ def build_daily_briefing(summary: dict, inventory: list[dict]) -> dict:
     shown = alerts[:3]
     invoice_count = int(summary["invoiceCount"])
     text = (
-        f"ఈ రోజు అమ్మకం {_speech_rupees(summary['salesPaise'])} రూపాయలు, "
+        f"ఈ రోజు అమ్మ량이 {_speech_rupees(summary['salesPaise'])} రూపాయలు, "
         f"{invoice_count} {'బిల్లు' if invoice_count == 1 else 'బిల్లులు'}. "
         f"నగదు {_speech_rupees(summary['cashPaise'])} రూపాయలు, "
         f"బాకీ {_speech_rupees(summary['udharPaise'])} రూపాయలు. "
@@ -121,6 +124,8 @@ def analytics_frame(month: str) -> dict:
         "daily": days,
         "products": [],
         "customers": [],
+        "dayOfWeek": [{"day": i, "name": WEEKDAY_NAMES[i], "salesPaise": 0, "invoiceCount": 0} for i in range(7)],
+        "hourly": [{"hour": h, "salesPaise": 0, "invoiceCount": 0} for h in range(24)],
     }
 
 
@@ -129,6 +134,9 @@ def summarize_analytics(month: str, invoices: list[dict]) -> dict:
     daily = {row["date"]: row for row in result["daily"]}
     products: dict[str, dict] = {}
     customers: dict[str, dict] = {}
+    day_of_week = {row["day"]: row for row in result["dayOfWeek"]}
+    hourly = {row["hour"]: row for row in result["hourly"]}
+    
     for invoice in invoices:
         invoice_day = local_day(invoice["dateISO"])
         if invoice.get("status", "saved") != "saved" or invoice_day[:7] != month:
@@ -147,10 +155,31 @@ def summarize_analytics(month: str, invoices: list[dict]) -> dict:
         day = daily[invoice_day]
         day["salesPaise"] += total
         day["invoiceCount"] += 1
+        
+        # Day of week (Monday=0, Sunday=6)
+        try:
+            inv_date = datetime.fromisoformat(invoice["dateISO"])
+            weekday = inv_date.weekday()  # 0=Monday, 6=Sunday
+            dow = day_of_week[weekday]
+            dow["salesPaise"] += total
+            dow["invoiceCount"] += 1
+        except (ValueError, KeyError):
+            pass
+        
+        # Hourly heatmap
+        try:
+            inv_time = datetime.fromisoformat(invoice["dateISO"])
+            hour = inv_time.hour
+            hr = hourly[hour]
+            hr["salesPaise"] += total
+            hr["invoiceCount"] += 1
+        except (ValueError, KeyError):
+            pass
+        
         customer_key = invoice.get("customerId") or f"walk-in:{invoice.get('customerName')}"
         customer = customers.setdefault(customer_key, {
             "customerId": invoice.get("customerId"),
-            "customerName": invoice.get("customerName") or "వాక్-ఇన్",
+            "customerName": invoice.get("customerName") or " walk-in",
             "salesPaise": 0,
             "invoiceCount": 0,
         })

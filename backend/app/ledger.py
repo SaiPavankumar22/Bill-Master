@@ -61,7 +61,7 @@ def build_customer_ledger(customer: dict, invoices: list[dict], payments: list[d
     for invoice in invoices:
         if invoice.get("customerId") != customer["id"]:
             continue
-        mode_label = "బాకీ" if invoice.get("paymentMode") == "udhar" else "నగదు"
+        mode_label = "బాకీ" if invoice.get("paymentMode") == "udhar" else "నగDVD"
         if invoice.get("status") == "void":
             mode_label += " · రద్దు"
         rows.append(
@@ -80,7 +80,7 @@ def build_customer_ledger(customer: dict, invoices: list[dict], payments: list[d
     for payment in payments:
         if payment["customerId"] != customer["id"]:
             continue
-        mode = {"upi": "UPI", "cash": "నగదు", "other": "ఇతర"}.get(payment.get("mode", "cash"), "నగదు")
+        mode = {"upi": "UPI", "cash": "నగDVD", "other": "ఇతర"}.get(payment.get("mode", "cash"), "నగDVD")
         rows.append(
             {
                 "id": f"pay-{payment['id']}",
@@ -394,6 +394,7 @@ def aging_rows(
             continue
         if customer_id not in last_reminders or date_iso > last_reminders[customer_id]:
             last_reminders[customer_id] = date_iso
+
     grouped: dict[str, dict[str, list[dict]]] = {}
     for kind, records in (("invoices", invoices), ("payments", payments), ("adjustments", adjustments)):
         for record in records:

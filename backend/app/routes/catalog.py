@@ -17,7 +17,6 @@ router = APIRouter(prefix="/api", tags=["catalog"])
 
 # --- catalog -------------------------------------------------------------
 
-
 @router.post("/items")
 def create_item(payload: ItemIn):
     if not payload.name_te.strip():
@@ -72,6 +71,23 @@ def list_items():
 
 # --- customers -----------------------------------------------------------
 
+def _classify_customer(customer_id: str, current) -> str:
+    """Classify a customer as 'new' or 'returning' based on invoice history."""
+    invoices = current.list_invoices()
+    customer_invoices = [inv for inv in invoices if inv.get("customerId") == customer_id]
+    if not customer_invoices:
+        return "new"
+    first_invoice_date = min(inv["dateISO"] for inv in customer_invoices)
+    try:
+        first_invoice = datetime.fromisoformat(first_invoice_date)
+        if first_invoice.tzinfo is None:
+            first_invoice = first_invoice.replace(tzinfo=current._business_tz if hasattr(current, "_business_tz") else None)
+    except ValueError:
+        return "returning"
+    today = datetime.now(first_invoice.tzinfo) if first_invoice.tzinfo else datetime.now()
+    days_since_first = (today - first_invoice).days
+    return "returning" if days_since_first <= 90 else "new"
+
 
 @router.get("/customers")
 def list_customers():
@@ -82,7 +98,7 @@ def list_customers():
     adjustments = current.list_adjustments()
     balances = balances_for(customers, invoices, payments, adjustments)
     today = local_day(now_iso())
-    return {
+    result = {
         "customers": customers,
         "balances": balances,
         "overdue": {
@@ -90,6 +106,10 @@ def list_customers():
             for customer in customers
         },
     }
+    # Add new/returning classification
+    for customer in result["customers"]:
+        customer["customerClass"] = _classify_customer(customer["id"], current)
+    return result
 
 
 @router.post("/customers")

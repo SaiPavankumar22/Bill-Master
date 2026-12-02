@@ -165,6 +165,7 @@ export default function InventoryPage({ en, items, load, receive }: Props) {
             <div className="report-stat"><small>{t('కొన్న సరుకు', 'Bought in')}</small><b>{money(totals.purchasedAmountPaise)}</b><small>{totals.receiptCount} {t('డెలివరీలు', 'deliveries')}</small></div>
             <div className={`report-stat ${totals.outOfStockCount ? 'stock-out' : ''}`}><small>{t('స్టాక్ అయిపోయినవి', 'Out of stock')}</small><b>{totals.outOfStockCount}</b></div>
             <div className={`report-stat ${totals.lowStockCount ? 'stock-out' : ''}`}><small>{t('తక్కువ స్టాక్', 'Low stock')}</small><b>{totals.lowStockCount}</b></div>
+            <div className="report-stat"><small>{t('రద్దు రేటు', 'Void rate')}</small><b>{totals.voidRate ?? 0}%</b><small>{totals.voidInvoices ?? 0} {t('రద్దు', 'void')} / {totals.totalInvoices ?? 0} {t('బిల్లులు', 'bills')}</small></div>
           </div>
         </section>
       )}

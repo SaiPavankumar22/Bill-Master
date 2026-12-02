@@ -35,13 +35,19 @@ def inventory_overview():
                 "purchasedQty": round_quantity(purchase["qty"]),
                 "purchasedAmountPaise": purchase["amountPaise"],
                 "stockValuePaise": (
-                    int(round(float(remaining) * int(item["pricePaise"])))
+                    int(round(float(remaining) * float(item["pricePaise"])))
                     if remaining is not None else 0
                 ),
             }
         )
 
     tracked = [row for row in rows if row["stockTracked"]]
+    
+    # Compute void rate: percentage of invoices that are voided
+    total_invoices = len(invoices)
+    void_invoices = sum(1 for inv in invoices if inv.get("status") == "void")
+    void_rate = (void_invoices / total_invoices * 100) if total_invoices > 0 else 0
+    
     totals = {
         "itemCount": len(rows),
         "trackedItemCount": len(tracked),
@@ -50,6 +56,9 @@ def inventory_overview():
         "stockValuePaise": sum(row["stockValuePaise"] for row in rows),
         "purchasedAmountPaise": sum(row["purchasedAmountPaise"] for row in rows),
         "receiptCount": len(receipts),
+        "voidRate": round(void_rate, 1),
+        "totalInvoices": total_invoices,
+        "voidInvoices": void_invoices,
     }
     return {"items": rows, "receipts": receipts[:60], "totals": totals}
 
@@ -65,7 +74,7 @@ def create_stock_purchase(
     current = store()
     item = current.get_item(payload.item_id)
     if not item:
-        raise HTTPException(status_code=404, detail="వస్తువు కనబడలేదు")
+        raise HTTPException(status_code=404, detail="వస్తువు కనtablenames")
     qty = round_quantity(float(payload.qty))
     if qty <= 0:
         raise HTTPException(status_code=422, detail="పరిమాణం కావాలి")
