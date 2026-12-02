@@ -274,21 +274,28 @@ def summarize_month(
     }
 
 
-def overdue_days(customer: dict, invoices: list[dict], payments: list[dict], adjustments: list[dict], today: str) -> int | None:
-    """Age the oldest unpaid charge, applying credits to the oldest debt first."""
+AGING_BUCKETS = (
+    ("d0to15", 0, 15),
+    ("d16to30", 16, 30),
+    ("d31to60", 31, 60),
+    ("d60plus", 61, None),
+)
+
+
+def _parse_time(value: str) -> datetime:
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=BUSINESS_TIMEZONE)
+    return parsed.astimezone(BUSINESS_TIMEZONE)
+
+
+def unpaid_charges(customer: dict, invoices: list[dict], payments: list[dict], adjustments: list[dict], today: str) -> list[tuple[date, int]] | None:
+    """Charges with money still owed, oldest first; credits pay the oldest debt first."""
     transactions: list[tuple[datetime, int]] = []
-
-    def parse_time(value: str) -> datetime:
-        parsed = datetime.fromisoformat(value)
-        if parsed.tzinfo is None:
-            return parsed.replace(tzinfo=BUSINESS_TIMEZONE)
-        return parsed.astimezone(BUSINESS_TIMEZONE)
-
     try:
-        today_date = date.fromisoformat(today)
         if int(customer.get("openingBalancePaise") or 0) > 0:
             opening_date = customer.get("createdAt") or f"{today}T12:00:00+05:30"
-            transactions.append((parse_time(opening_date), int(customer["openingBalancePaise"])))
+            transactions.append((_parse_time(opening_date), int(customer["openingBalancePaise"])))
 
         voided_udhar = {
             invoice["id"] for invoice in invoices
@@ -302,16 +309,16 @@ def overdue_days(customer: dict, invoices: list[dict], payments: list[dict], adj
                 and invoice.get("paymentMode") == "udhar"
                 and invoice.get("status", "saved") != "void"
             ):
-                transactions.append((parse_time(invoice["dateISO"]), int(invoice["totalPaise"])))
+                transactions.append((_parse_time(invoice["dateISO"]), int(invoice["totalPaise"])))
         for payment in payments:
             if payment.get("customerId") == customer["id"]:
-                transactions.append((parse_time(payment["dateISO"]), -int(payment["amountPaise"])))
+                transactions.append((_parse_time(payment["dateISO"]), -int(payment["amountPaise"])))
         for adjustment in adjustments:
             if adjustment.get("customerId") != customer["id"]:
                 continue
             if adjustment.get("refInvoiceId") in voided_udhar:
                 continue
-            transactions.append((parse_time(adjustment["dateISO"]), int(adjustment["deltaPaise"])))
+            transactions.append((_parse_time(adjustment["dateISO"]), int(adjustment["deltaPaise"])))
     except (KeyError, TypeError, ValueError):
         return None
 
@@ -336,8 +343,101 @@ def overdue_days(customer: dict, invoices: list[dict], payments: list[dict], adj
                     break
             unapplied_credit += credit
 
-    unpaid_dates = [charge[0] for charge in charges if int(charge[1]) > 0]
-    if not unpaid_dates:
+    return [
+        (charge[0], int(charge[1]))
+        for charge in charges
+        if int(charge[1]) > 0
+    ]
+
+
+def overdue_days(customer: dict, invoices: list[dict], payments: list[dict], adjustments: list[dict], today: str) -> int | None:
+    """Age the oldest unpaid charge, applying credits to the oldest debt first."""
+    charges = unpaid_charges(customer, invoices, payments, adjustments, today)
+    if not charges:
         return None
-    age = (today_date - min(unpaid_dates)).days
+    try:
+        today_date = date.fromisoformat(today)
+    except ValueError:
+        return None
+    age = (today_date - min(charged_on for charged_on, _ in charges)).days
     return age if age >= 15 else None
+
+
+def _bucket_key(age: int) -> str:
+    for key, low, high in AGING_BUCKETS:
+        if age >= low and (high is None or age <= high):
+            return key
+    return "d0to15"
+
+
+def aging_rows(
+    customers: list[dict],
+    invoices: list[dict],
+    payments: list[dict],
+    adjustments: list[dict],
+    today: str,
+) -> dict:
+    """Pending udhar per customer, bucketed by how long its oldest unpaid charge has waited."""
+    empty_buckets = {key: 0 for key, *_ in AGING_BUCKETS}
+    try:
+        today_date = date.fromisoformat(today)
+    except ValueError:
+        return {"customers": [], "totals": {"balancePaise": 0, "buckets": empty_buckets}}
+
+    balances = balances_for(customers, invoices, payments, adjustments)
+    grouped: dict[str, dict[str, list[dict]]] = {}
+    for kind, records in (("invoices", invoices), ("payments", payments), ("adjustments", adjustments)):
+        for record in records:
+            customer_id = record.get("customerId")
+            if customer_id:
+                grouped.setdefault(customer_id, {"invoices": [], "payments": [], "adjustments": []})[kind].append(record)
+
+    rows: list[dict] = []
+    for customer in customers:
+        records = grouped.get(customer["id"], {})
+        charges = unpaid_charges(
+            customer,
+            records.get("invoices", []),
+            records.get("payments", []),
+            records.get("adjustments", []),
+            today,
+        )
+        if not charges:
+            continue
+
+        buckets = dict(empty_buckets)
+        oldest_days = 0
+        for charged_on, amount in charges:
+            age = max(0, (today_date - charged_on).days)
+            buckets[_bucket_key(age)] += amount
+            oldest_days = max(oldest_days, age)
+
+        last_payment: date | None = None
+        for payment in records.get("payments", []):
+            try:
+                paid_on = _parse_time(payment["dateISO"]).date()
+            except (KeyError, TypeError, ValueError):
+                continue
+            if last_payment is None or paid_on > last_payment:
+                last_payment = paid_on
+
+        rows.append(
+            {
+                "customerId": customer["id"],
+                "customerName": customer["name"],
+                "balancePaise": max(0, balances.get(customer["id"], 0)),
+                "oldestDays": oldest_days,
+                "daysSinceLastPayment": max(0, (today_date - last_payment).days) if last_payment else None,
+                "bucketKey": _bucket_key(oldest_days),
+                "buckets": buckets,
+            }
+        )
+
+    rows.sort(key=lambda row: (-row["oldestDays"], -row["balancePaise"], row["customerName"]))
+    return {
+        "customers": rows,
+        "totals": {
+            "balancePaise": sum(row["balancePaise"] for row in rows),
+            "buckets": {key: sum(row["buckets"][key] for row in rows) for key, *_ in AGING_BUCKETS},
+        },
+    }

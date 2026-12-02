@@ -152,6 +152,7 @@ export interface Bootstrap {
   customers: Customer[];
   balances: Record<string, number>;
   overdue?: Record<string, number | null>;
+  aging?: LedgerAging;
   today: string;
   store: 'mongo' | 'file';
   storeLabel?: string;
@@ -180,6 +181,24 @@ export interface CustomerLedger {
   balancePaise: number;
   entries: LedgerEntry[];
   lastActivityISO: string | null;
+}
+
+export type AgingBucket = 'd0to15' | 'd16to30' | 'd31to60' | 'd60plus';
+
+/** One customer's pending udhar, bucketed by the age of its oldest unpaid charge. */
+export interface CustomerAging {
+  customerId: string;
+  customerName: string;
+  balancePaise: number;
+  oldestDays: number;
+  daysSinceLastPayment: number | null;
+  bucketKey: AgingBucket;
+  buckets: Record<AgingBucket, number>;
+}
+
+export interface LedgerAging {
+  customers: CustomerAging[];
+  totals: { balancePaise: number; buckets: Record<AgingBucket, number> };
 }
 
 export interface DailySummary {

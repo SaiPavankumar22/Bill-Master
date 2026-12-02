@@ -5,7 +5,7 @@ from fastapi import APIRouter
 
 from .. import config, db
 from ..db import now_iso
-from ..ledger import balances_for, local_day, overdue_days
+from ..ledger import aging_rows, balances_for, local_day, overdue_days
 from ..services.billing import inventory_rows, store
 
 router = APIRouter(prefix="/api", tags=["health"])
@@ -44,6 +44,7 @@ def bootstrap():
         "customers": customers,
         "balances": balances,
         "overdue": overdue,
+        "aging": aging_rows(customers, invoices, payments, adjustments, today),
         "today": today,
         "store": current.kind,
         "storeLabel": current.label,
