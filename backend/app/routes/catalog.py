@@ -127,6 +127,30 @@ def list_items():
     return inventory_rows(current.list_items(), current.list_invoices())
 
 
+@router.delete("/items/{item_id}")
+def delete_item(item_id: str):
+    current = store()
+    if not current.get_item(item_id):
+        raise HTTPException(status_code=404, detail="వస్తువు కనబడలేదు")
+    on_bills = any(
+        any(line.get("itemId") == item_id for line in invoice.get("lines", []))
+        for invoice in current.list_invoices()
+    )
+    received = any(
+        receipt.get("itemId") == item_id for receipt in current.list_stock_purchases()
+    )
+    if on_bills or received:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "ఈ వస్తువు బిల్లులు లేదా సరుకు రసీదుల్లో ఉంది, "
+                "అందుకే తొలగించలేము. పాత బిల్లులు, స్టాక్ చరిత్ర భద్రంగా ఉండాలి."
+            ),
+        )
+    current.delete_item(item_id)
+    return {"deleted": True}
+
+
 # --- customers -----------------------------------------------------------
 
 def _classify_customer(customer_id: str, invoices: list[dict]) -> str:
@@ -194,6 +218,32 @@ def patch_customer(customer_id: str, payload: CustomerPatch):
     if not updated:
         raise HTTPException(status_code=404, detail="కస్టమర్ కనబడలేదు")
     return updated
+
+
+@router.delete("/customers/{customer_id}")
+def delete_customer(customer_id: str):
+    current = store()
+    if not current.get_customer(customer_id):
+        raise HTTPException(status_code=404, detail="కస్టమర్ కనబడలేదు")
+    in_use = (
+        any(invoice.get("customerId") == customer_id for invoice in current.list_invoices())
+        or any(payment.get("customerId") == customer_id for payment in current.list_payments())
+        or any(
+            adjustment.get("customerId") == customer_id
+            for adjustment in current.list_adjustments()
+        )
+        or any(reminder.get("customerId") == customer_id for reminder in current.list_reminders())
+    )
+    if in_use:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "ఈ కస్టమర్‌కు బిల్లులు, చెల్లింపులు లేదా బాకీ ఉన్నాయి, "
+                "అందుకే తొలగించలేము. లెక్కలు తప్పక ఉండాలి."
+            ),
+        )
+    current.delete_customer(customer_id)
+    return {"deleted": True}
 
 
 @router.post("/customers/{customer_id}/reminders")

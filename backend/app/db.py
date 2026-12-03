@@ -93,6 +93,9 @@ class Store:
     def _patch(self, collection: str, doc_id: str, patch: dict) -> dict | None:
         raise NotImplementedError
 
+    def _delete(self, collection: str, doc_id: str) -> bool:
+        raise NotImplementedError
+
     def _next_seq(self, key: str) -> int:
         raise NotImplementedError
 
@@ -164,6 +167,9 @@ class Store:
     def update_item(self, item_id: str, patch: dict) -> dict | None:
         return self._patch("items", item_id, patch)
 
+    def delete_item(self, item_id: str) -> bool:
+        return self._delete("items", item_id)
+
     # --- customers ------------------------------------------------------
     def list_customers(self) -> list[dict]:
         return sorted(self._all("customers"), key=lambda customer: customer["name"])
@@ -176,6 +182,9 @@ class Store:
 
     def update_customer(self, customer_id: str, patch: dict) -> dict | None:
         return self._patch("customers", customer_id, patch)
+
+    def delete_customer(self, customer_id: str) -> bool:
+        return self._delete("customers", customer_id)
 
     # --- invoices -------------------------------------------------------
     def list_invoices(self) -> list[dict]:
@@ -333,6 +342,19 @@ class FileStore(Store):
                 self._write()
                 return copy.deepcopy(merged)
         return None
+
+    def _delete(self, collection: str, doc_id: str) -> bool:
+        with self.lock:
+            docs = self.state["collections"].get(collection, [])
+            for index, doc in enumerate(docs):
+                if doc.get("id") != doc_id:
+                    continue
+                if self._scoped(collection) and doc.get("shopId") != self.shop_id:
+                    continue
+                docs.pop(index)
+                self._write()
+                return True
+        return False
 
     def _next_seq(self, key: str) -> int:
         with self.lock:
@@ -510,6 +532,10 @@ class MongoStore(Store):
         if clean:
             self.db[collection].update_one({"_id": doc_id, **self._filter(collection)}, {"$set": clean})
         return self._get(collection, doc_id)
+
+    def _delete(self, collection: str, doc_id: str) -> bool:
+        result = self.db[collection].delete_one({"_id": doc_id, **self._filter(collection)})
+        return bool(result.deleted_count)
 
     def _next_seq(self, key: str) -> int:
         from pymongo import ReturnDocument

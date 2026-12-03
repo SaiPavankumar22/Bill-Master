@@ -54,7 +54,6 @@ export default function SalesPage({ en, shop, items, customers, balances, loadIn
   const [date, setDate] = useState('');
   const [search, setSearch] = useState('');
   const [downloadingDate, setDownloadingDate] = useState('');
-  const [pdfGst, setPdfGst] = useState(true);
   const [sharing, setSharing] = useState('');
   const [shareError, setShareError] = useState('');
 
@@ -142,7 +141,7 @@ export default function SalesPage({ en, shop, items, customers, balances, loadIn
     setDownloadingDate(day);
     setError('');
     try {
-      await downloadDailySalesPdf(day, dayInvoices, shop, en, pdfGst);
+      await downloadDailySalesPdf(day, dayInvoices, shop, en, shop.showGst !== false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t('PDF తయారు చేయలేకపోయాం', 'Could not create the PDF'));
     } finally {
@@ -309,14 +308,6 @@ export default function SalesPage({ en, shop, items, customers, balances, loadIn
             </button>
             {view === 'sales' && (
               <>
-                <label className="gst-toggle">
-                  <input
-                    type="checkbox"
-                    checked={pdfGst}
-                    onChange={event => setPdfGst(event.currentTarget.checked)}
-                  />
-                  <span>{t('GST చూపించు', 'Show GST')}</span>
-                </label>
                 {pdfButton(date || today)}
               </>
             )}
