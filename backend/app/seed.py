@@ -6,6 +6,7 @@ SEED_SHOP = {
     "gstin": "36ABCDE1234F1Z5",
     "phone": "9876543210",
     "address": "మెయిన్ రోడ్, తెనాలి, గుంటూరు జిల్లా, ఆంధ్రప్రదేశ్",
+    "showGst": True,
 }
 
 SEED_ITEMS = [

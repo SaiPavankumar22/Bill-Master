@@ -108,7 +108,14 @@ class Store:
     def _default_shop(self) -> dict:
         if self.shop_id == config.SHOP_ID:
             return {"id": self.shop_id, **SEED_SHOP}
-        return {"id": self.shop_id, "name": "", "gstin": "", "phone": "", "address": ""}
+        return {
+            "id": self.shop_id,
+            "name": "",
+            "gstin": "",
+            "phone": "",
+            "address": "",
+            "showGst": True,
+        }
 
     def get_shop(self) -> dict:
         return self._get("shop", self.shop_id) or self._default_shop()

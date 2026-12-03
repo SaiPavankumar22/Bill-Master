@@ -17,6 +17,15 @@ from ..services.billing import inventory_rows, store
 router = APIRouter(prefix="/api", tags=["reports"])
 
 
+@router.post("/shop")
+def save_shop(payload: ShopIn):
+    """Save the shop profile; only the fields that were sent change."""
+    patch = payload.model_dump(exclude_none=True, by_alias=True)
+    if not patch:
+        return store().get_shop()
+    return store().save_shop(patch)
+
+
 @router.get("/summary/daily")
 def daily_summary(date: str | None = Query(default=None)):
     current = store()

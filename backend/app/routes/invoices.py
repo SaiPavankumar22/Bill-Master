@@ -63,6 +63,9 @@ def create_invoice(
 
     totals = compute_totals(totals_input)
     date_iso = now_iso()
+    show_gst = payload.show_gst
+    if show_gst is None:
+        show_gst = current.get_shop().get("showGst", True)
     balances_before = all_balances()
     balance_before = balances_before.get(customer["id"], 0) if customer else 0
     balance_after = (
@@ -84,7 +87,7 @@ def create_invoice(
             "balanceBeforePaise": balance_before,
             "balanceAfterPaise": balance_after,
             "paymentMode": payload.payment_mode,
-            "showGst": payload.show_gst,
+            "showGst": show_gst,
             "status": "saved",
             "sourceTranscript": payload.source_transcript,
             "createdAt": date_iso,

@@ -8,7 +8,7 @@ export const UNIT_LABELS: Record<Unit, { te: string; en: string }> = {
   dozen: { te: 'డజను', en: 'dozen' }, bag: { te: 'బస్తా', en: 'bag' },
 };
 
-export interface Shop { name: string; gstin?: string; phone?: string; address?: string; }
+export interface Shop { name: string; gstin?: string; phone?: string; address?: string; showGst?: boolean; }
 
 export interface Item {
   id: string; nameTe: string; nameEn: string; aliases: string[]; unit: Unit; pricePaise: number; taxRate: number;

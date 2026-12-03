@@ -81,7 +81,8 @@ class InvoiceIn(ApiModel):
     lines: list[InvoiceLineIn]
     source_transcript: str | None = None
     # Presentation choice only: line prices, tax rates and tax stay saved on the bill.
-    show_gst: bool = True
+    # None means use the shop's Show GST setting.
+    show_gst: bool | None = None
 
 
 class PaymentIn(ApiModel):
@@ -119,3 +120,4 @@ class ShopIn(ApiModel):
     gstin: str | None = None
     phone: str | None = None
     address: str | None = None
+    show_gst: bool | None = None
