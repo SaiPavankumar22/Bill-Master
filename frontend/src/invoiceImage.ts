@@ -49,6 +49,7 @@ export async function invoiceImageFile(
 ): Promise<File> {
   await document.fonts.ready;
   const rows = Math.max(1, invoice.lines.length);
+  const gstOn = invoice.showGst !== false;
   const height = Math.max(1080, 940 + rows * 66);
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
@@ -139,9 +140,11 @@ export async function invoiceImageFile(
   ctx.fillStyle = deep;
   ctx.font = '800 34px Manrope, sans-serif';
   ctx.fillText(rupees(invoice.totalPaise), WIDTH - 306, 375);
-  ctx.fillStyle = muted;
-  ctx.font = '500 16px Manrope, sans-serif';
-  ctx.fillText(`Includes ${rupees(invoice.taxPaise)} GST`, WIDTH - 306, 397);
+  if (gstOn) {
+    ctx.fillStyle = muted;
+    ctx.font = '500 16px Manrope, sans-serif';
+    ctx.fillText(`Includes ${rupees(invoice.taxPaise)} GST`, WIDTH - 306, 397);
+  }
 
   // Items table
   const tableY = 438;
@@ -172,9 +175,11 @@ export async function invoiceImageFile(
       ? items.find(row => row.id === item.itemId)?.nameEn || item.nameEn || item.nameTe
       : item.nameTe;
     ctx.fillText(fitText(ctx, itemName, 420), MARGIN + 18, y + 30);
-    ctx.fillStyle = muted;
-    ctx.font = '500 16px Manrope, sans-serif';
-    ctx.fillText(`GST ${item.taxRate}% · Tax ${rupees(item.taxPaise)}`, MARGIN + 18, y + 52);
+    if (gstOn) {
+      ctx.fillStyle = muted;
+      ctx.font = '500 16px Manrope, sans-serif';
+      ctx.fillText(`GST ${item.taxRate}% · Tax ${rupees(item.taxPaise)}`, MARGIN + 18, y + 52);
+    }
 
     ctx.fillStyle = ink;
     ctx.font = '600 19px Manrope, sans-serif';
@@ -233,30 +238,33 @@ export async function invoiceImageFile(
   rounded(ctx, totalX, summaryY, totalW, 220, 16);
   ctx.fillStyle = soft;
   ctx.fill();
-  ctx.textAlign = 'left';
-  ctx.fillStyle = muted;
-  ctx.font = '500 19px Manrope, sans-serif';
-  ctx.fillText('Taxable value', totalX + 22, summaryY + 42);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = ink;
-  ctx.font = '600 19px Manrope, sans-serif';
-  ctx.fillText(rupees(invoice.taxablePaise), totalX + totalW - 22, summaryY + 42);
-  ctx.textAlign = 'left';
-  ctx.fillStyle = muted;
-  ctx.fillText(`GST (included)`, totalX + 22, summaryY + 78);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = ink;
-  ctx.fillText(rupees(invoice.taxPaise), totalX + totalW - 22, summaryY + 78);
+  if (gstOn) {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = muted;
+    ctx.font = '500 19px Manrope, sans-serif';
+    ctx.fillText('Taxable value', totalX + 22, summaryY + 42);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = ink;
+    ctx.font = '600 19px Manrope, sans-serif';
+    ctx.fillText(rupees(invoice.taxablePaise), totalX + totalW - 22, summaryY + 42);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = muted;
+    ctx.fillText(`GST (included)`, totalX + 22, summaryY + 78);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = ink;
+    ctx.fillText(rupees(invoice.taxPaise), totalX + totalW - 22, summaryY + 78);
+  }
+  const totalBoxY = gstOn ? summaryY + 105 : summaryY + 64;
   ctx.fillStyle = deep;
-  rounded(ctx, totalX + 14, summaryY + 105, totalW - 28, 92, 12);
+  rounded(ctx, totalX + 14, totalBoxY, totalW - 28, 92, 12);
   ctx.fill();
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'left';
   ctx.font = '700 19px Manrope, sans-serif';
-  ctx.fillText('TOTAL', totalX + 34, summaryY + 145);
+  ctx.fillText('TOTAL', totalX + 34, totalBoxY + 40);
   ctx.textAlign = 'right';
   ctx.font = '800 34px Manrope, sans-serif';
-  ctx.fillText(rupees(invoice.totalPaise), totalX + totalW - 34, summaryY + 165);
+  ctx.fillText(rupees(invoice.totalPaise), totalX + totalW - 34, totalBoxY + 60);
 
   // Footer
   ctx.textAlign = 'center';

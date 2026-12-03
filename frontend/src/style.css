@@ -923,6 +923,22 @@ input,select {
     font-size: 18px;
     margin-top: 10px;
 }
+.gst-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 10px 0;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.35;
+}
+.gst-toggle input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    flex: 0 0 18px;
+    accent-color: #5146c6;
+}
 input,textarea,select,.payment-form input,.form-grid input,.form-grid select,.form-card input,.report-toolbar input,.review-fields input,.review-fields textarea,.unknown-price-row input,.unknown-price-row select,.archive-filters input {
     background: var(--surface);
     color: var(--text);

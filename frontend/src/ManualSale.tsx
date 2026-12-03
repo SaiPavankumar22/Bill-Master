@@ -22,6 +22,7 @@ type Props = {
     customerId: string | null;
     paymentMode: PaymentMode;
     lines: ManualLine[];
+    showGst?: boolean;
   }) => Promise<Invoice>;
   onSaved: (invoice: Invoice, customer: Customer | null) => void;
 };
@@ -40,6 +41,7 @@ export default function ManualSale({
   const [step, setStep] = useState<'edit' | 'review'>('edit');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [showGst, setShowGst] = useState(true);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -117,6 +119,7 @@ export default function ManualSale({
       const invoice = await complete({
         customerId: target?.id ?? null,
         paymentMode: mode,
+        showGst,
         lines: lines.map(line => ({ itemId: line.itemId, qty: line.qty })),
       });
       onSaved(invoice, target);
@@ -278,6 +281,14 @@ export default function ManualSale({
             </div>
           )}
           {error && <p className="sales-error" role="alert">{error}</p>}
+          <label className="gst-toggle">
+            <input
+              type="checkbox"
+              checked={showGst}
+              onChange={event => setShowGst(event.currentTarget.checked)}
+            />
+            <span>{t('ఈ బిల్లులో GST చూపించు', 'Show GST on this bill')}</span>
+          </label>
           <div className="totals"><span>{t('మొత్తం', 'Total')}</span><strong>{money(total)}</strong></div>
           <div className="manual-review-actions">
             <button type="button" className="text-btn" onClick={() => setStep('edit')} disabled={busy}>

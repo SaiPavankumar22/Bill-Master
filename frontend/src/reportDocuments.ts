@@ -128,6 +128,7 @@ export async function downloadDailySalesPdf(
   invoices: Invoice[],
   shop: Shop,
   en: boolean,
+  showGst = true,
 ): Promise<void> {
   const active = invoices.filter(invoice => invoice.status !== 'void');
   const sales = active.reduce((sum, invoice) => sum + invoice.totalPaise, 0);
@@ -145,7 +146,9 @@ export async function downloadDailySalesPdf(
           { label: en ? 'Sales' : 'అమ్మకాలు', value: money(sales) },
           { label: en ? 'Cash' : 'నగదు', value: money(cash) },
           { label: en ? 'Udhar' : 'బాకీ', value: money(sales - cash) },
-          { label: en ? 'Bills' : 'బిల్లులు', value: String(active.length) },
+          showGst
+            ? { label: en ? 'GST included' : 'GST కలిపి', value: money(tax) }
+            : { label: en ? 'Bills' : 'బిల్లులు', value: String(active.length) },
         ]).replace('class="bm-pdf-metrics"', 'class="bm-pdf-metrics four"')}
         <div class="bm-pdf-section"><h2>${en ? 'All sales' : 'అన్ని అమ్మకాలు'}</h2><span>${en ? 'Voided bills are excluded from totals' : 'రద్దు బిల్లులు మొత్తాల్లో లేవు'}</span></div>
         ${salesTable(rows, en)}`
@@ -195,6 +198,7 @@ export async function invoicePdfFile(
     newBalance: en ? 'New balance' : 'కొత్త బాకీ',
     paid: en ? 'This invoice is fully paid.' : 'ఈ బిల్లు పూర్తిగా చెల్లించబడింది.',
   };
+  const gstOn = invoice.showGst !== false;
   const before = invoice.balanceBeforePaise ?? 0;
   const after = invoice.balanceAfterPaise
     ?? (invoice.paymentMode === 'udhar' ? before + invoice.totalPaise : before);
@@ -202,7 +206,7 @@ export async function invoicePdfFile(
     <tr>
       <td>${escapeHtml(en
         ? items.find(row => row.id === line.itemId)?.nameEn || line.nameEn || line.nameTe
-        : line.nameTe)}<br><span class="muted">${label.gst} ${line.taxRate}% · ${escapeHtml(money(line.taxPaise))}</span></td>
+        : line.nameTe)}${gstOn ? `<br><span class="muted">${label.gst} ${line.taxRate}% · ${escapeHtml(money(line.taxPaise))}</span>` : ''}</td>
       <td class="num">${escapeHtml(Number(line.qty.toFixed(3)))} ${escapeHtml(unitLabel(line.unit))}</td>
       <td class="num">${escapeHtml(money(line.unitPricePaise))}</td>
       <td class="num strong">${escapeHtml(money(line.grossPaise))}</td>
@@ -214,14 +218,14 @@ export async function invoicePdfFile(
     <div class="bm-pdf-lead"><div><h1>${label.invoice} ${escapeHtml(invoice.number)}</h1><p>${escapeHtml(billDate(invoice.dateISO))} · ${escapeHtml(timeLabel(invoice.dateISO))}</p></div><span class="bm-pdf-badge">${invoice.paymentMode === 'udhar' ? label.udhar : label.cash}</span></div>
     ${metricCards([
       { label: label.customer, value: en && invoice.customerName === 'వాక్-ఇన్ కస్టమర్' ? 'Walk-in customer' : invoice.customerName },
-      { label: label.gst, value: money(invoice.taxPaise) },
+      ...(gstOn ? [{ label: label.gst, value: money(invoice.taxPaise) }] : []),
       { label: label.total, value: money(invoice.totalPaise) },
     ])}
     <div class="bm-pdf-section"><h2>${label.items}</h2><span>${invoice.lines.length}</span></div>
     ${table([label.item, label.qty, label.rate, label.amount], rows)}
     <div class="bm-pdf-tax-summary">
       <div class="bm-pdf-note">${balance}</div>
-      <div class="bm-pdf-total-box"><small>${label.total}</small><strong>${escapeHtml(money(invoice.totalPaise))}</strong><span>${label.gst} ${escapeHtml(money(invoice.taxPaise))}</span></div>
+      <div class="bm-pdf-total-box"><small>${label.total}</small><strong>${escapeHtml(money(invoice.totalPaise))}</strong>${gstOn ? `<span>${label.gst} ${escapeHtml(money(invoice.taxPaise))}</span>` : ''}</div>
     </div>`;
   const page = pageFrame(shop, label.invoice, invoice.number, body, 1, 1, en);
   const safeNumber = invoice.number.replace(/[^A-Za-z0-9]+/g, '-');
@@ -303,6 +307,7 @@ export async function downloadMonthlyReportPdf(
   report: MonthlyReport,
   shop: Shop,
   en: boolean,
+  showGst = true,
 ): Promise<void> {
   const taxRows = report.taxByRate.map(row => `
     <tr>
@@ -321,17 +326,19 @@ export async function downloadMonthlyReportPdf(
       { label: en ? 'Purchases' : 'కొనుగోళ్లు', value: money(report.purchasesPaise) },
       { label: en ? 'Net total' : 'నికర మొత్తం', value: money(report.netPaise) },
     ])}
-    <div class="bm-pdf-section"><h2>${en ? 'GST breakdown' : 'GST వివరాలు'}</h2><span>${report.invoiceCount} ${en ? 'active invoices' : 'చెల్లుతున్న బిల్లులు'}</span></div>
-    ${table([en ? 'Rate' : 'రేటు', en ? 'Taxable value' : 'పన్ను విలువ', en ? 'Tax' : 'పన్ను'], taxRows)}
+    ${showGst ? `<div class="bm-pdf-section"><h2>${en ? 'GST breakdown' : 'GST వివరాలు'}</h2><span>${report.invoiceCount} ${en ? 'active invoices' : 'చెల్లుతున్న బిల్లులు'}</span></div>
+    ${table([en ? 'Rate' : 'రేటు', en ? 'Taxable value' : 'పన్ను విలువ', en ? 'Tax' : 'పన్ను'], taxRows)}` : ''}
     <div class="bm-pdf-tax-summary">
       <div class="bm-pdf-note">${en ? 'This report summarises recorded sales, payments, purchases and adjustments. It is an internal tax-filing record, not an official GST return.' : 'ఈ నివేదికలో నమోదైన అమ్మకాలు, చెల్లింపులు, కొనుగోళ్లు మరియు సర్దుబాట్లు ఉన్నాయి. ఇది అంతర్గత పన్ను రికార్డు; అధికారిక GST రిటర్న్ కాదు.'}</div>
-      <div class="bm-pdf-total-box"><small>${en ? 'Total GST' : 'మొత్తం పన్ను'}</small><strong>${escapeHtml(money(report.taxPaise))}</strong><span>${en ? 'Included in sales' : 'అమ్మకాల్లో కలిపి ఉంది'}</span></div>
+      ${showGst
+        ? `<div class="bm-pdf-total-box"><small>${en ? 'Total GST' : 'మొత్తం పన్ను'}</small><strong>${escapeHtml(money(report.taxPaise))}</strong><span>${en ? 'Included in sales' : 'అమ్మకాల్లో కలిపి ఉంది'}</span></div>`
+        : `<div class="bm-pdf-total-box"><small>${en ? 'Total sales' : 'మొత్తం అమ్మకాలు'}</small><strong>${escapeHtml(money(report.salesPaise))}</strong><span>${en ? 'GST breakdown not included' : 'GST వివరాలు లేవు'}</span></div>`}
     </div>`;
 
   const invoicePages = report.invoiceRecords.length ? chunk(report.invoiceRecords, 20) : [];
   const invoicePageBodies = invoicePages.map((records, index) => `
     <div class="bm-pdf-lead"><div><h1>${en ? 'Invoice register' : 'బిల్లు రిజిస్టర్'}</h1><p>${escapeHtml(monthLabel(report.month, en))} · ${report.invoiceCount} ${en ? 'active invoices' : 'చెల్లుతున్న బిల్లులు'}${index ? ` · ${en ? 'continued' : 'కొనసాగింపు'}` : ''}</p></div><span class="bm-pdf-badge">${report.invoiceRecords.length} ${en ? 'bills' : 'బిల్లులు'}</span></div>
-    ${invoiceTableFromRecords(records, en)}`);
+    ${invoiceTableFromRecords(records, en, showGst)}`);
 
   const activity = [
     ...report.paymentRecords.map(row => ({
@@ -379,19 +386,19 @@ export async function downloadMonthlyReportPdf(
   await downloadPdfPages(pages, `bill-master-report-${report.month}.pdf`, PDF_CSS);
 }
 
-function invoiceTableFromRecords(records: MonthlyReport['invoiceRecords'], en: boolean): string {
+function invoiceTableFromRecords(records: MonthlyReport['invoiceRecords'], en: boolean, showGst = true): string {
   const rows = records.map(invoice => `
     <tr>
       <td>${escapeHtml(billDate(invoice.dateISO))}</td>
       <td class="strong">${escapeHtml(invoice.number)}</td>
       <td>${escapeHtml(invoice.customerName)}</td>
       <td>${invoice.paymentMode === 'udhar' ? (en ? 'Udhar' : 'బాకీ') : (en ? 'Cash' : 'నగదు')}</td>
-      <td class="num">${escapeHtml(money(invoice.taxablePaise))}</td>
-      <td class="num">${escapeHtml(money(invoice.taxPaise))}</td>
+      ${showGst ? `<td class="num">${escapeHtml(money(invoice.taxablePaise))}</td>
+      <td class="num">${escapeHtml(money(invoice.taxPaise))}</td>` : ''}
       <td class="num strong">${escapeHtml(money(invoice.totalPaise))}</td>
     </tr>`).join('');
   return table(
-    [en ? 'Date' : 'తేదీ', en ? 'Bill' : 'బిల్లు', en ? 'Customer' : 'కస్టమర్', en ? 'Mode' : 'మోడ్', en ? 'Taxable' : 'పన్ను విలువ', 'GST', en ? 'Total' : 'మొత్తం'],
+    [en ? 'Date' : 'తేదీ', en ? 'Bill' : 'బిల్లు', en ? 'Customer' : 'కస్టమర్', en ? 'Mode' : 'మోడ్', ...(showGst ? [en ? 'Taxable' : 'పన్ను విలువ', 'GST'] : []), en ? 'Total' : 'మొత్తం'],
     rows,
     'compact',
   );

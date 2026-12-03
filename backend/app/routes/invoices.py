@@ -84,6 +84,7 @@ def create_invoice(
             "balanceBeforePaise": balance_before,
             "balanceAfterPaise": balance_after,
             "paymentMode": payload.payment_mode,
+            "showGst": payload.show_gst,
             "status": "saved",
             "sourceTranscript": payload.source_transcript,
             "createdAt": date_iso,

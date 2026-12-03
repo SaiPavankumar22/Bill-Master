@@ -32,6 +32,7 @@ export interface Invoice {
   id: string; number: string; dateISO: string; customerId: string | null; customerName: string;
   lines: InvoiceLine[]; taxablePaise: number; taxPaise: number; totalPaise: number;
   balanceBeforePaise?: number; balanceAfterPaise?: number; paymentMode: PaymentMode;
+  showGst?: boolean;
   status: 'saved' | 'void'; sourceTranscript?: string; createdAt: string;
 }
 

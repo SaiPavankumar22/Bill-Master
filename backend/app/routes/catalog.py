@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 
 from fastapi import APIRouter, HTTPException
 
@@ -16,6 +17,42 @@ router = APIRouter(prefix="/api", tags=["catalog"])
 
 
 # --- catalog -------------------------------------------------------------
+
+def _normalized_name(item: dict) -> str:
+    return " ".join((item.get("nameTe") or item.get("nameEn") or "").split()).casefold()
+
+
+def _duplicate_item(
+    items: list[dict],
+    name_te: str,
+    name_en: str,
+    unit: str,
+    exclude_id: str | None = None,
+) -> dict | None:
+    """The same name in the same unit is a duplicate; another unit is a different item."""
+    target_te = " ".join((name_te or "").split()).casefold()
+    target_en = " ".join((name_en or "").split()).casefold()
+    for item in items:
+        if exclude_id and item.get("id") == exclude_id:
+            continue
+        if item.get("unit") != unit:
+            continue
+        if _normalized_name(item) == target_te:
+            return item
+        if target_en and " ".join((item.get("nameEn") or "").split()).casefold() == target_en:
+            return item
+    return None
+
+
+def _duplicate_error(duplicate: dict) -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail=(
+            f"{duplicate.get('nameTe') or duplicate.get('nameEn')} · {duplicate.get('unit')} "
+            "ఇప్పటికే ఉంది. అదే పేరుతో వేరే యూనిట్ ఉంటే మాత్రమే కొత్త వస్తువు చేర్చండి."
+        ),
+    )
+
 
 @router.post("/items")
 def create_item(payload: ItemIn):
@@ -38,6 +75,9 @@ def create_item(payload: ItemIn):
     for field in ("reorderLevel", "targetStock"):
         if doc[field] is not None:
             doc[field] = round_quantity(doc[field])
+    duplicate = _duplicate_item(store().list_items(), doc["nameTe"], doc.get("nameEn") or "", doc["unit"])
+    if duplicate:
+        raise _duplicate_error(duplicate)
     return store().add_item(doc)
 
 
@@ -57,7 +97,25 @@ def patch_item(item_id: str, payload: ItemPatch):
             value = getattr(payload, field)
             key = "reorderLevel" if field == "reorder_level" else "targetStock"
             patch[key] = round_quantity(value) if value is not None else None
-    updated = store().update_item(item_id, patch)
+    current = store()
+    existing_items = current.list_items()
+    target = next((item for item in existing_items if item["id"] == item_id), None)
+    if target:
+        next_te = patch.get("nameTe", target["nameTe"])
+        next_en = patch.get("nameEn", target.get("nameEn") or "")
+        next_unit = patch.get("unit", target["unit"])
+        identity_changed = (
+            next_te != target["nameTe"]
+            or next_en != (target.get("nameEn") or "")
+            or next_unit != target["unit"]
+        )
+        if identity_changed:
+            duplicate = _duplicate_item(
+                existing_items, next_te, next_en, next_unit, exclude_id=item_id
+            )
+            if duplicate:
+                raise _duplicate_error(duplicate)
+    updated = current.update_item(item_id, patch)
     if not updated:
         raise HTTPException(status_code=404, detail="వస్తువు కనబడలేదు")
     return updated
@@ -71,22 +129,21 @@ def list_items():
 
 # --- customers -----------------------------------------------------------
 
-def _classify_customer(customer_id: str, current) -> str:
-    """Classify a customer as 'new' or 'returning' based on invoice history."""
-    invoices = current.list_invoices()
-    customer_invoices = [inv for inv in invoices if inv.get("customerId") == customer_id]
-    if not customer_invoices:
+def _classify_customer(customer_id: str, invoices: list[dict]) -> str:
+    """'new' until the customer's first bill is more than 90 days old, else 'returning'."""
+    bill_days = sorted(
+        local_day(invoice["dateISO"])
+        for invoice in invoices
+        if invoice.get("customerId") == customer_id
+    )
+    if not bill_days:
         return "new"
-    first_invoice_date = min(inv["dateISO"] for inv in customer_invoices)
     try:
-        first_invoice = datetime.fromisoformat(first_invoice_date)
-        if first_invoice.tzinfo is None:
-            first_invoice = first_invoice.replace(tzinfo=current._business_tz if hasattr(current, "_business_tz") else None)
+        first = date.fromisoformat(bill_days[0])
+        today = date.fromisoformat(local_day(now_iso()))
     except ValueError:
         return "returning"
-    today = datetime.now(first_invoice.tzinfo) if first_invoice.tzinfo else datetime.now()
-    days_since_first = (today - first_invoice).days
-    return "returning" if days_since_first <= 90 else "new"
+    return "new" if (today - first).days <= 90 else "returning"
 
 
 @router.get("/customers")
@@ -108,7 +165,7 @@ def list_customers():
     }
     # Add new/returning classification
     for customer in result["customers"]:
-        customer["customerClass"] = _classify_customer(customer["id"], current)
+        customer["customerClass"] = _classify_customer(customer["id"], invoices)
     return result
 
 

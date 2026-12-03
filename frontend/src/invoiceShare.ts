@@ -36,7 +36,7 @@ export function invoiceShareText(
         ? items.find(row => row.id === line.itemId)?.nameEn || line.nameEn || line.nameTe
         : line.nameTe
     } ${line.qty} × ${money(line.unitPricePaise)} = ${money(line.grossPaise)}`),
-    en ? `GST ${money(invoice.taxPaise)}` : `పన్ను ${money(invoice.taxPaise)}`,
+    ...(invoice.showGst === false ? [] : [en ? `GST ${money(invoice.taxPaise)}` : `పన్ను ${money(invoice.taxPaise)}`]),
     en ? `Total ${money(invoice.totalPaise)}` : `మొత్తం ${money(invoice.totalPaise)}`,
     ...(invoice.paymentMode === 'udhar'
       ? (en

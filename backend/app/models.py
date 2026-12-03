@@ -80,6 +80,8 @@ class InvoiceIn(ApiModel):
     payment_mode: PaymentMode = "cash"
     lines: list[InvoiceLineIn]
     source_transcript: str | None = None
+    # Presentation choice only: line prices, tax rates and tax stay saved on the bill.
+    show_gst: bool = True
 
 
 class PaymentIn(ApiModel):
